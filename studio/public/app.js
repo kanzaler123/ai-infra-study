@@ -16,8 +16,9 @@ const state = {
   baseWorkspace: null,
   workspace: null,
   staticSearchCorpus: null,
-  view: 'global-dag', // global-dag | stage | node | overview | library | inbox
+  view: 'stage', // stage | global-dag | node | overview | library | inbox
   globalTrackFilter: 'all', // all | agent | ai | active | widget
+  globalCrossMode: 'subtle', // subtle | show | hover
   readingTier: localStorage.getItem(READING_TIER_KEY) || 'L1', // L1 | L2 | L3
   overviewTab: 'progress', // progress | roadmap | publish
   libraryTab: 'matrix', // matrix | papers/README.md | GITHUB_RESOURCES.md | papers/<note>.md
@@ -568,13 +569,13 @@ function getGlobalNodeMap() {
   return map;
 }
 
-/* View G: Global Dual-Track Cross-Stage DAG View */
+/* View G: Global Dual-Track Cross-Stage DAG View (Real SVG Directed Graph) */
 function renderGlobalDagView() {
   const ws = state.workspace;
   if (!ws) return;
   const globalMap = getGlobalNodeMap();
-  const allNodes = [...globalMap.values()];
   const f = state.globalTrackFilter;
+  const crossMode = state.globalCrossMode || 'subtle';
 
   const matchesGlobalFilter = (n) => {
     if (f === 'all') return true;
@@ -585,146 +586,155 @@ function renderGlobalDagView() {
     return true;
   };
 
-  // Daily recommended tasks: learning first, then unlocked (prioritizing balanced tracks)
-  const recommended = [
-    ...allNodes.filter((n) => n.computedStatus === 'learning'),
-    ...allNodes.filter((n) => n.computedStatus === 'unlocked'),
-  ].slice(0, 4);
-
   const stageById = new Map(ws.stages.map((s) => [s.id, s]));
 
-  const renderMiniStageBlock = (stageId) => {
+  const renderLayeredStage = (stageId, { alignRow3Right = false } = {}) => {
     const st = stageById.get(stageId);
     if (!st) return '';
-    const nodes = st.nodes.filter(matchesGlobalFilter);
+    const nodesById = new Map(st.nodes.map((n) => [n.id, n]));
+    const visibleStageNodes = st.nodes.filter(matchesGlobalFilter);
+    if (visibleStageNodes.length === 0) return '';
+
     return `
-      <div class="gdag-stage-box" data-gdag-stage="${st.id}">
-        <div class="gdag-stage-box__head">
-          <div>
+      <div class="gdag-stage-group" data-gdag-stage="${st.id}">
+        <div class="gdag-stage-group__head">
+          <div class="gdag-stage-group__title">
             <span class="gdag-stage-code">${escapeHtml(st.shortLabel)}</span>
             <strong>${escapeHtml(st.title)}</strong>
           </div>
-          <button type="button" class="text-btn" data-jump-stage="${st.id}">进入阶段详图 →</button>
+          <button type="button" class="gdag-stage-link" data-jump-stage="${st.id}">阶段详图 →</button>
         </div>
-        <div class="gdag-node-grid">
-          ${
-            nodes.length
-              ? nodes
-                  .map((n) => {
-                    const crossCount = (n.crossPrereqs || []).length;
-                    const unmetCount = (n.unmetCrossPrereqs || []).length;
-                    const mScore = n.mastery?.score || 0;
-                    return `
-                      <button
-                        type="button"
-                        class="gdag-card"
-                        data-gdag-node="${n.id}"
-                        data-stage-id="${st.id}"
-                        data-status="${n.computedStatus}"
-                      >
-                        <div class="gdag-card__top">
-                          <span class="gdag-card__idx">${escapeHtml(n.indexLabel)}</span>
-                          <span class="gdag-badges">
-                            ${n.widget ? '<span class="mini-pill mini-pill--accent" title="内置交互式模拟器">⚡交互</span>' : ''}
-                            ${n.labStatus && n.labStatus.passed === n.labStatus.total && n.labStatus.total > 0 ? '<span class="mini-pill mini-pill--ok">✓Lab</span>' : n.labs.length ? '<span class="mini-pill">Lab</span>' : ''}
-                            <i class="status-dot status-dot--${n.computedStatus}" title="${STATUS_TEXT[n.computedStatus]}"></i>
-                          </span>
-                        </div>
-                        <div class="gdag-card__title">${escapeHtml(n.title)}</div>
-                        <div class="gdag-card__meta">
-                          <span>L1 ${n.estTime?.l1Min || 20}m</span>
-                          <span>掌握 ${mScore}%</span>
-                          ${crossCount ? `<span class="${unmetCount ? 'is-unmet' : 'is-ready'}">跨前置 ${crossCount - unmetCount}/${crossCount}</span>` : ''}
-                        </div>
-                      </button>`;
-                  })
-                  .join('')
-              : '<div class="gdag-empty">当前筛选无匹配节点</div>'
-          }
+        <div class="gdag-rows">
+          ${st.rows
+            .map((row) => {
+              const rowNodes = row.nodeIds.map((id) => nodesById.get(id)).filter((n) => n && matchesGlobalFilter(n));
+              if (!rowNodes.length) return '';
+              const extraRowCls = alignRow3Right && row.stageOrder === 3 && rowNodes.length === 1 ? 'gdag-row--align-right' : '';
+              return `
+                <div class="gdag-row ${extraRowCls}">
+                  ${rowNodes
+                    .map(
+                      (n) => `
+                    <button
+                      type="button"
+                      class="gdag-node"
+                      data-gdag-node="${n.id}"
+                      data-stage-id="${st.id}"
+                      data-status="${n.computedStatus}"
+                      title="${escapeHtml(n.title)} (${escapeHtml(n.titleEn)}) · ${STATUS_TEXT[n.computedStatus]}"
+                    >
+                      <span class="gdag-node__top">
+                        <span class="gdag-node__idx">${escapeHtml(n.indexLabel)}</span>
+                        <span class="gdag-node__icons">
+                          ${n.widget ? '<span class="gdag-icon-bolt" title="内置交互式模拟器">⚡</span>' : ''}
+                          <i class="status-dot status-dot--${n.computedStatus}"></i>
+                        </span>
+                      </span>
+                      <span class="gdag-node__title">${escapeHtml(n.title)}</span>
+                    </button>`
+                    )
+                    .join('')}
+                </div>`;
+            })
+            .join('')}
         </div>
       </div>`;
   };
+
+  const showAgentCol = f !== 'ai';
+  const showAiCol = f !== 'agent';
+  const singleCol = showAgentCol !== showAiCol;
 
   const workspace = $('#workspace');
   workspace.innerHTML = `
     <div class="page-container page-container--wide">
       <header class="stage-head">
         <div>
-          <div class="stage-kicker">GLOBAL CROSS-STAGE DAG · ${ws.totals.nodes} 节点 · ${ws.totals.totalEdges || 85} 条依赖边（含 ${ws.totals.crossStageEdges || 44} 条跨阶段边）</div>
-          <h1 class="stage-title">AI Infra × Agent Infra 全局双轨学习地图</h1>
-          <p class="stage-sub">共同基础层按需分流，Agent Infra 与 AI Infra 两条主干并行推进、互不阻塞，最终在跨方向融合层汇合。</p>
+          <div class="stage-kicker">GLOBAL DUAL-TRACK DAG · ${ws.totals.nodes} 节点 · ${ws.totals.totalEdges || 85} 条边（含 ${ws.totals.crossStageEdges || 44} 条跨阶段边）</div>
+          <h1 class="stage-title">全局双轨学习拓扑</h1>
+          <p class="stage-sub">共同基础层分流，Agent Infra 与 AI Infra 双轨并行推进，最终在跨方向融合层汇合。</p>
         </div>
         <div class="stage-actions">
           <div class="segmented" id="gdag-filter-group">
             <button type="button" data-gfilter="all" class="${f === 'all' ? 'is-active' : ''}">全量双轨</button>
-            <button type="button" data-gfilter="agent" class="${f === 'agent' ? 'is-active' : ''}">Agent 专精</button>
-            <button type="button" data-gfilter="ai" class="${f === 'ai' ? 'is-active' : ''}">AI Infra 专精</button>
+            <button type="button" data-gfilter="agent" class="${f === 'agent' ? 'is-active' : ''}">Agent 轨</button>
+            <button type="button" data-gfilter="ai" class="${f === 'ai' ? 'is-active' : ''}">AI Infra 轨</button>
             <button type="button" data-gfilter="active" class="${f === 'active' ? 'is-active' : ''}">当前可学</button>
-            <button type="button" data-gfilter="widget" class="${f === 'widget' ? 'is-active' : ''}">⚡ 交互实验 (${ws.totals.widgets || 7})</button>
+            <button type="button" data-gfilter="widget" class="${f === 'widget' ? 'is-active' : ''}">⚡ 交互 (${ws.totals.widgets || 7})</button>
+          </div>
+          <div class="segmented" id="gdag-cross-group" title="控制非悬停时跨阶段连线的显示方式">
+            <button type="button" data-gcross="subtle" class="${crossMode === 'subtle' ? 'is-active' : ''}">跨边淡显</button>
+            <button type="button" data-gcross="show" class="${crossMode === 'show' ? 'is-active' : ''}">跨边全显</button>
+            <button type="button" data-gcross="hover" class="${crossMode === 'hover' ? 'is-active' : ''}">仅悬停</button>
           </div>
         </div>
       </header>
 
-      ${
-        recommended.length
-          ? `<section class="daily-strip">
-              <div class="daily-strip__head">
-                <strong>今日推荐学习队列</strong>
-                <span>基于全局跨阶段 DAG 自动筛选当前已解锁节点 · 先用 L1 模式 20 分钟建立直觉，再切 L2 动手跑 Lab</span>
-              </div>
-              <div class="daily-strip__cards">
-                ${recommended
-                  .map(
-                    (n) => `
-                  <button type="button" class="daily-card" data-jump-global-node="${n.stageId}/${n.id}">
-                    <div class="daily-card__top">
-                      <span class="status-pill status-pill--${n.computedStatus}">
-                        <i class="status-dot status-dot--${n.computedStatus}"></i>${STATUS_TEXT[n.computedStatus]}
-                      </span>
-                      <span class="daily-card__time">L1 ~${n.estTime?.l1Min || 20}m · L2 ~${Math.round((n.estTime?.l2Min || 90) / 60 * 10) / 10}h</span>
-                    </div>
-                    <div class="daily-card__title">${escapeHtml(n.title)}</div>
-                    <div class="daily-card__sub">${escapeHtml(n.stageShortLabel)} · ${escapeHtml(n.deliverable)}</div>
-                  </button>`
-                  )
-                  .join('')}
-              </div>
-            </section>`
-          : ''
-      }
+      <section class="dag-canvas-card gdag-canvas-card" id="gdag-root">
+        <div class="gdag-stage" data-gdag-stage>
+          <svg class="dag-svg gdag-svg" data-gdag-svg aria-hidden="true">
+            <defs>
+              <marker id="g-arrow-intra" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" markerUnits="userSpaceOnUse" orient="auto">
+                <path d="M 0.8 1.2 L 7.2 4 L 0.8 6.8 L 2.2 4 Z" fill="var(--edge-primary)" />
+              </marker>
+              <marker id="g-arrow-cross" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5.5" markerHeight="5.5" markerUnits="userSpaceOnUse" orient="auto">
+                <path d="M 0.8 1.3 L 7.0 4 L 0.8 6.7 L 2.1 4 Z" fill="var(--accent)" />
+              </marker>
+              <marker id="g-arrow-up" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto">
+                <path d="M 0.8 1.2 L 7.2 4 L 0.8 6.8 L 2.2 4 Z" fill="var(--edge-upstream)" />
+              </marker>
+              <marker id="g-arrow-down" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto">
+                <path d="M 0.8 1.2 L 7.2 4 L 0.8 6.8 L 2.2 4 Z" fill="var(--mastered)" />
+              </marker>
+            </defs>
+            <g data-gdag-edge-group></g>
+          </svg>
 
-      <div class="gdag-inspector" id="gdag-inspector">
-        悬停下方任意知识节点，实时高亮其<strong>跨阶段上游前置链</strong>与<strong>下游解锁节点</strong>；点击卡片直接进入节点学习台。
-      </div>
+          <div class="gdag-layout">
+            <div class="gdag-band-zone">
+              ${renderLayeredStage('00-foundations', { alignRow3Right: true })}
+            </div>
 
-      <section class="gdag-board" id="gdag-board">
-        <div class="gdag-band">
-          <div class="gdag-band__label">Layer 0 · 共同基础层（按需选支线，不必一次啃完）</div>
-          ${renderMiniStageBlock('00-foundations')}
-        </div>
+            <div class="gdag-tracks-zone ${singleCol ? 'gdag-tracks-zone--single' : ''}">
+              ${
+                showAgentCol
+                  ? `<div class="gdag-track-col gdag-track-col--agent">
+                      <div class="gdag-track-tag">TRACK A · AGENT INFRA</div>
+                      ${renderLayeredStage('01-agent-infra-basics')}
+                      ${renderLayeredStage('02-agent-infra-advanced')}
+                    </div>`
+                  : ''
+              }
+              ${
+                showAiCol
+                  ? `<div class="gdag-track-col gdag-track-col--ai">
+                      <div class="gdag-track-tag gdag-track-tag--ai">TRACK B · AI INFRA</div>
+                      ${renderLayeredStage('03-ai-infra-basics')}
+                      ${renderLayeredStage('04-ai-infra-advanced')}
+                    </div>`
+                  : ''
+              }
+            </div>
 
-        <div class="gdag-tracks-split">
-          <div class="gdag-track gdag-track--agent">
-            <div class="gdag-band__label">Track A · Agent Infra 轨道（可与 AI Infra 轨交替并行）</div>
-            ${renderMiniStageBlock('01-agent-infra-basics')}
-            <div class="gdag-flow-arrow">↓ 运行时持久化 · 沙箱隔离 · 可观测与回归评测 ↓</div>
-            ${renderMiniStageBlock('02-agent-infra-advanced')}
-          </div>
-
-          <div class="gdag-track gdag-track--ai">
-            <div class="gdag-band__label">Track B · AI Infra 轨道（学完阶段 0 右支即可直接启动）</div>
-            ${renderMiniStageBlock('03-ai-infra-basics')}
-            <div class="gdag-flow-arrow">↓ 算子手写优化 · 分布式并行 · 量化投机与深度剖析 ↓</div>
-            ${renderMiniStageBlock('04-ai-infra-advanced')}
+            <div class="gdag-band-zone">
+              ${renderLayeredStage('05-capstone-and-internship')}
+            </div>
           </div>
         </div>
 
-        <div class="gdag-flow-arrow">↘ 双轨知识汇合：Agentic Serving · 受限解码 · Agentic RL · 简历级融合项目 ↙</div>
-
-        <div class="gdag-band">
-          <div class="gdag-band__label">Layer 3 · 跨方向融合与实习冲刺层</div>
-          ${renderMiniStageBlock('05-capstone-and-internship')}
-        </div>
+        <footer class="dag-legend gdag-legend">
+          <div class="dag-legend__items">
+            ${['mastered', 'learning', 'unlocked', 'locked']
+              .map(
+                (st) =>
+                  `<span class="dag-legend__item"><i class="status-dot status-dot--${st}"></i>${STATUS_TEXT[st]}</span>`
+              )
+              .join('')}
+            <span class="gdag-legend-line"><i class="line-sample line-sample--solid"></i>阶段内</span>
+            <span class="gdag-legend-line"><i class="line-sample line-sample--dash"></i>跨阶段</span>
+          </div>
+          <span class="gdag-legend-readout" id="gdag-hover-readout">悬停任意节点高亮全链路跨阶段依赖 · 点击进入学习台</span>
+        </footer>
       </section>
     </div>
   `;
@@ -736,76 +746,267 @@ function renderGlobalDagView() {
     });
   });
 
+  $$('#gdag-cross-group button', workspace).forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.globalCrossMode = btn.dataset.gcross;
+      renderGlobalDagView();
+    });
+  });
+
   $$('[data-jump-stage]', workspace).forEach((btn) => {
     btn.addEventListener('click', () => navigateToStage(btn.dataset.jumpStage));
   });
 
-  $$('[data-jump-global-node]', workspace).forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const [stId, ndId] = btn.dataset.jumpGlobalNode.split('/');
-      navigateToNode(stId, ndId);
-    });
+  mountGlobalDagWiring($('#gdag-root', workspace), ws.globalDag?.edges || [], globalMap, crossMode);
+}
+
+function mountGlobalDagWiring(rootEl, edges, globalMap, crossMode) {
+  const stageEl = $('[data-gdag-stage]', rootEl);
+  const svgEl = $('[data-gdag-svg]', rootEl);
+  const edgeGroup = $('[data-gdag-edge-group]', rootEl);
+  const readoutEl = $('#gdag-hover-readout', rootEl);
+  const nodeEls = $$('[data-gdag-node]', rootEl);
+  if (!stageEl || !svgEl || !edgeGroup) return;
+
+  const visibleIds = new Set(nodeEls.map((el) => el.dataset.gdagNode));
+  const activeEdges = edges.filter((e) => visibleIds.has(e.from) && visibleIds.has(e.to));
+
+  const svgNs = 'http://www.w3.org/2000/svg';
+  const edgePaths = new Map();
+  activeEdges.forEach((e) => {
+    const p = document.createElementNS(svgNs, 'path');
+    p.setAttribute('fill', 'none');
+    p.setAttribute('stroke-linecap', 'round');
+    p.setAttribute('stroke-linejoin', 'round');
+    p.classList.add('gdag-edge', e.crossStage ? 'gdag-edge--cross' : 'gdag-edge--intra');
+    edgeGroup.appendChild(p);
+    edgePaths.set(e.id, p);
   });
 
-  const cards = $$('[data-gdag-node]', workspace);
-  const inspector = $('#gdag-inspector', workspace);
+  let hoveredId = null;
 
-  const highlightNode = (activeId) => {
-    if (!activeId) {
-      cards.forEach((c) => c.removeAttribute('data-gdim'));
-      inspector.innerHTML =
-        '悬停下方任意知识节点，实时高亮其<strong>跨阶段上游前置链</strong>与<strong>下游解锁节点</strong>；点击卡片直接进入节点学习台。';
-      return;
-    }
-    const cur = globalMap.get(activeId);
-    if (!cur) return;
-
+  function applySpotlight() {
     const ancestors = new Set();
-    const stack = [...(cur.allPrereqs || [])];
-    while (stack.length) {
-      const pid = stack.pop();
-      if (!ancestors.has(pid) && globalMap.has(pid)) {
-        ancestors.add(pid);
-        for (const gp of globalMap.get(pid).allPrereqs || []) stack.push(gp);
+    const directDeps = new Set();
+    if (hoveredId && globalMap.has(hoveredId)) {
+      const cur = globalMap.get(hoveredId);
+      const stack = [...(cur.allPrereqs || [])];
+      while (stack.length) {
+        const pid = stack.pop();
+        if (!ancestors.has(pid) && globalMap.has(pid)) {
+          ancestors.add(pid);
+          for (const gp of globalMap.get(pid).allPrereqs || []) stack.push(gp);
+        }
+      }
+      for (const d of cur.allDependents || []) directDeps.add(d);
+
+      if (readoutEl) {
+        const pre = (cur.allPrereqs || [])
+          .map((id) => globalMap.get(id)?.title || id)
+          .join(' + ');
+        const dep = (cur.allDependents || [])
+          .map((id) => globalMap.get(id)?.title || id)
+          .join(' / ');
+        readoutEl.textContent = `${cur.title}  ←  ${pre || '起点'}  |  解锁 →  ${dep || '收官'}`;
+      }
+    } else if (readoutEl) {
+      readoutEl.textContent = '悬停任意节点高亮全链路跨阶段依赖 · 点击进入学习台';
+    }
+
+    nodeEls.forEach((el) => {
+      const id = el.dataset.gdagNode;
+      if (!hoveredId) {
+        el.removeAttribute('data-gtier');
+      } else if (id === hoveredId) {
+        el.dataset.gtier = 'self';
+      } else if (ancestors.has(id)) {
+        el.dataset.gtier = 'ancestor';
+      } else if (directDeps.has(id)) {
+        el.dataset.gtier = 'dependent';
+      } else {
+        el.dataset.gtier = 'muted';
+      }
+    });
+
+    const rank = { hidden: 0, muted: 1, crossRest: 2, intraRest: 3, down: 4, up: 5 };
+    const ordered = [];
+    activeEdges.forEach((e) => {
+      const pathEl = edgePaths.get(e.id);
+      let tier = 'intraRest';
+      let marker = 'url(#g-arrow-intra)';
+
+      if (hoveredId) {
+        const isUp = e.to === hoveredId || (ancestors.has(e.to) && ancestors.has(e.from));
+        const isDown = e.from === hoveredId;
+        if (isUp) {
+          tier = 'up';
+          marker = 'url(#g-arrow-up)';
+        } else if (isDown) {
+          tier = 'down';
+          marker = 'url(#g-arrow-down)';
+        } else {
+          tier = 'muted';
+          marker = '';
+        }
+      } else if (e.crossStage) {
+        if (crossMode === 'hover') {
+          tier = 'hidden';
+          marker = '';
+        } else if (crossMode === 'show') {
+          tier = 'crossShow';
+          marker = 'url(#g-arrow-cross)';
+        } else {
+          tier = 'crossRest';
+          marker = 'url(#g-arrow-cross)';
+        }
+      } else {
+        tier = 'intraRest';
+        marker = 'url(#g-arrow-intra)';
+      }
+
+      pathEl.dataset.etier = tier;
+      if (marker) pathEl.setAttribute('marker-end', marker);
+      else pathEl.removeAttribute('marker-end');
+      ordered.push({ pathEl, r: rank[tier] ?? 2 });
+    });
+
+    ordered.sort((a, b) => a.r - b.r).forEach(({ pathEl }) => edgeGroup.appendChild(pathEl));
+  }
+
+  function measure() {
+    const rect = stageEl.getBoundingClientRect();
+    const w = stageEl.scrollWidth || rect.width;
+    const h = stageEl.scrollHeight || rect.height;
+    svgEl.setAttribute('width', String(w));
+    svgEl.setAttribute('height', String(h));
+
+    const boxes = new Map();
+    nodeEls.forEach((el) => {
+      const r = el.getBoundingClientRect();
+      const left = r.left - rect.left;
+      const top = r.top - rect.top;
+      boxes.set(el.dataset.gdagNode, {
+        left,
+        top,
+        right: left + r.width,
+        bottom: top + r.height,
+        width: r.width,
+        height: r.height,
+        cx: left + r.width / 2,
+        cy: top + r.height / 2,
+      });
+    });
+
+    // Spread multiple incoming edges across target card top width for clean arrowheads
+    const incoming = new Map();
+    const outgoing = new Map();
+    activeEdges.forEach((e) => {
+      const f = boxes.get(e.from);
+      const t = boxes.get(e.to);
+      if (!f || !t) return;
+      const sameRow = Math.abs(f.cy - t.cy) < Math.min(f.height, t.height) * 0.55;
+      if (sameRow) return;
+      if (!incoming.has(e.to)) incoming.set(e.to, []);
+      incoming.get(e.to).push(e);
+      if (!outgoing.has(e.from)) outgoing.set(e.from, []);
+      outgoing.get(e.from).push(e);
+    });
+
+    const targetX = new Map();
+    for (const [tid, list] of incoming.entries()) {
+      const t = boxes.get(tid);
+      const sorted = [...list].sort((a, b) => (boxes.get(a.from)?.cx ?? 0) - (boxes.get(b.from)?.cx ?? 0));
+      if (sorted.length === 1) {
+        targetX.set(sorted[0].id, t.cx);
+      } else {
+        const spread = Math.min(20, (t.width * 0.55) / (sorted.length - 1));
+        sorted.forEach((e, idx) => targetX.set(e.id, t.cx + (idx - (sorted.length - 1) / 2) * spread));
       }
     }
-    const directDeps = new Set(cur.allDependents || []);
 
-    cards.forEach((c) => {
-      const id = c.dataset.gdagNode;
-      if (id === activeId) c.dataset.gdim = 'self';
-      else if (ancestors.has(id)) c.dataset.gdim = 'ancestor';
-      else if (directDeps.has(id)) c.dataset.gdim = 'dependent';
-      else c.dataset.gdim = 'muted';
+    const sourceX = new Map();
+    for (const [fid, list] of outgoing.entries()) {
+      const f = boxes.get(fid);
+      const sorted = [...list].sort((a, b) => (boxes.get(a.to)?.cx ?? 0) - (boxes.get(b.to)?.cx ?? 0));
+      if (sorted.length === 1) {
+        sourceX.set(sorted[0].id, f.cx);
+      } else {
+        const spread = Math.min(18, (f.width * 0.5) / (sorted.length - 1));
+        sorted.forEach((e, idx) => sourceX.set(e.id, f.cx + (idx - (sorted.length - 1) / 2) * spread));
+      }
+    }
+
+    const GAP = 4;
+    activeEdges.forEach((e) => {
+      const f = boxes.get(e.from);
+      const t = boxes.get(e.to);
+      const el = edgePaths.get(e.id);
+      if (!f || !t) return;
+
+      const sameRow = Math.abs(f.cy - t.cy) < Math.min(f.height, t.height) * 0.55;
+      if (sameRow) {
+        const l2r = f.cx <= t.cx;
+        const sx = l2r ? f.right + GAP : f.left - GAP;
+        const ex = l2r ? t.left - GAP : t.right + GAP;
+        const y = (f.cy + t.cy) / 2;
+        el.setAttribute('d', `M ${sx.toFixed(1)} ${y.toFixed(1)} L ${ex.toFixed(1)} ${y.toFixed(1)}`);
+      } else if (!e.crossStage) {
+        // Clean orthogonal rounded paths for intra-stage edges
+        const sx = sourceX.get(e.id) ?? f.cx;
+        const sy = f.bottom + GAP;
+        const ex = targetX.get(e.id) ?? t.cx;
+        const ey = t.top - GAP;
+        if (Math.abs(ex - sx) < 3) {
+          el.setAttribute('d', `M ${sx.toFixed(1)} ${sy.toFixed(1)} L ${sx.toFixed(1)} ${ey.toFixed(1)}`);
+        } else {
+          const midY = sy + (ey - sy) * 0.5;
+          el.setAttribute(
+            'd',
+            buildRoundedOrthogonalPath(
+              [
+                { x: sx, y: sy },
+                { x: sx, y: midY },
+                { x: ex, y: midY },
+                { x: ex, y: ey },
+              ],
+              6
+            )
+          );
+        }
+      } else {
+        // Smooth cubic Bezier curves for cross-stage edges
+        const sx = sourceX.get(e.id) ?? f.cx;
+        const sy = f.bottom + GAP;
+        const ex = targetX.get(e.id) ?? t.cx;
+        const ey = t.top - GAP;
+        const dy = Math.max(36, Math.abs(ey - sy));
+        const ctrlOffset = Math.min(160, dy * 0.48);
+        el.setAttribute(
+          'd',
+          `M ${sx.toFixed(1)} ${sy.toFixed(1)} C ${sx.toFixed(1)} ${(sy + ctrlOffset).toFixed(1)}, ${ex.toFixed(1)} ${(ey - ctrlOffset).toFixed(1)}, ${ex.toFixed(1)} ${ey.toFixed(1)}`
+        );
+      }
     });
 
-    const preText = (cur.allPrereqs || [])
-      .map((id) => {
-        const p = globalMap.get(id);
-        return p ? `${p.stageShortLabel}·${p.title}` : id;
-      })
-      .join(' + ');
-    const depText = (cur.allDependents || [])
-      .map((id) => {
-        const d = globalMap.get(id);
-        return d ? `${d.stageShortLabel}·${d.title}` : id;
-      })
-      .join('、');
+    applySpotlight();
+  }
 
-    inspector.innerHTML = `
-      <strong>${escapeHtml(cur.stageShortLabel)} · ${escapeHtml(cur.title)}</strong>
-      <span class="gdag-insp-sep">|</span>
-      <span>直接前置：<em>${escapeHtml(preText || '无（起点节点）')}</em></span>
-      <span class="gdag-insp-sep">|</span>
-      <span>直接解锁：<em>${escapeHtml(depText || '收官节点')}</em></span>
-    `;
-  };
-
-  cards.forEach((card) => {
-    card.addEventListener('mouseenter', () => highlightNode(card.dataset.gdagNode));
-    card.addEventListener('mouseleave', () => highlightNode(null));
-    card.addEventListener('click', () => navigateToNode(card.dataset.stageId, card.dataset.gdagNode));
+  nodeEls.forEach((el) => {
+    const id = el.dataset.gdagNode;
+    el.addEventListener('mouseenter', () => {
+      hoveredId = id;
+      applySpotlight();
+    });
+    el.addEventListener('mouseleave', () => {
+      hoveredId = null;
+      applySpotlight();
+    });
+    el.addEventListener('click', () => navigateToNode(el.dataset.stageId, id));
   });
+
+  const ro = new ResizeObserver(() => requestAnimationFrame(measure));
+  ro.observe(stageEl);
+  requestAnimationFrame(measure);
 }
 
 async function openWorkspaceFile(relPath, mode = 'read') {
@@ -3245,7 +3446,7 @@ async function boot() {
       return navigateToUtility(v);
     }
   }
-  navigateToUtility('global-dag');
+  navigateToStage('00-foundations');
 }
 
 boot().catch((err) => {
