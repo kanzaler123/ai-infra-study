@@ -2574,6 +2574,33 @@ details[open] > .fusion-summary .fusion-caret {
   border-left-color: var(--unlocked);
 }
 
+.gdag-node[data-status='public'][data-track='foundation'] {
+  border-left-color: var(--ink-muted);
+}
+
+.gdag-node[data-status='public'][data-track='agent'] {
+  border-left-color: var(--accent);
+}
+
+.gdag-node[data-status='public'][data-track='ai'] {
+  border-left-color: var(--mastered);
+}
+
+.gdag-node[data-status='public'][data-track='convergence'] {
+  border-left-color: var(--learning);
+}
+
+html[data-reader-mode='public'] .studio-task-checkbox,
+html[data-reader-mode='public'] .studio-paper-checkbox {
+  pointer-events: none;
+  opacity: 0.55;
+}
+
+[hidden],
+html[data-reader-mode='public'] [data-view='inbox'] {
+  display: none !important;
+}
+
 .gdag-node:hover {
   transform: translateY(-1px);
   border-color: var(--accent);

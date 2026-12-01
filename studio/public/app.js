@@ -1,6 +1,7 @@
 import { mountNodeWidget } from './widgets.js';
 
 const IS_STATIC = Boolean(window.__STUDIO_STATIC__);
+const IS_PUBLIC_READER = IS_STATIC;
 const STATIC_STORE_KEY = 'ai-infra-studio-static-v1';
 const READING_TIER_KEY = 'studio-reading-tier';
 
@@ -298,7 +299,7 @@ async function searchWorkspace(q) {
       stageLabel: item.stageLabel,
       nodeId: item.nodeId,
       title: item.title,
-      subtitle: item.subtitle,
+      subtitle: IS_PUBLIC_READER ? String(item.subtitle || '').replace(/\s*·\s*(locked|unlocked|learning|mastered|todo)\s*$/i, '') : item.subtitle,
       path: item.path,
       snippet,
       score: titleHit ? 10 : item.type === 'node' ? 5 : 3,
@@ -378,22 +379,40 @@ function renderSidebar() {
   if (!ws) return;
 
   const { totals } = ws;
-  const pct = totals.nodes ? Math.round((totals.mastered / totals.nodes) * 100) : 0;
-  $('#global-progress').innerHTML = `
-    <div class="prog-row">
-      <span>总掌握进度</span>
-      <strong>${totals.mastered} / ${totals.nodes} (${pct}%)</strong>
-    </div>
-    <div class="prog-bar"><div class="prog-bar__fill" style="width:${pct}%"></div></div>
-    <div class="prog-stats">
-      <span>学习中 ${totals.learning}</span>
-      <span>论文 ${ws.papers.checklist.checked}/${ws.papers.checklist.total}</span>
-      <span>清单 ${totals.checklistDone}/${totals.checklistTotal}</span>
-    </div>
-  `;
-
-  $('#badge-papers').textContent = `${ws.papers.checklist.checked}/${ws.papers.checklist.total}`;
-  $('#badge-inbox').textContent = String(ws.inbox.notes.length);
+  if (IS_PUBLIC_READER) {
+    $('#global-progress').innerHTML = `
+      <div class="prog-row" style="margin-bottom:5px">
+        <span>知识体系总览</span>
+        <strong>${ws.stages.length} 阶段 · ${totals.nodes} 节点</strong>
+      </div>
+      <div class="prog-stats" style="margin-top:0">
+        <span>${totals.fusedResources || 0} 开源资源</span>
+        <span>${ws.papers.checklist.total} 核心论文</span>
+        <span>${totals.widgets || 7} 交互实验</span>
+      </div>
+    `;
+    $('#badge-papers').textContent = `${ws.papers.checklist.total} 篇`;
+    const inboxBtn = $('#utility-nav [data-view="inbox"]');
+    if (inboxBtn) inboxBtn.hidden = true;
+    const overviewLbl = $('#utility-nav [data-view="overview"] .nav-item__text');
+    if (overviewLbl) overviewLbl.textContent = '路线总览';
+  } else {
+    const pct = totals.nodes ? Math.round((totals.mastered / totals.nodes) * 100) : 0;
+    $('#global-progress').innerHTML = `
+      <div class="prog-row">
+        <span>总掌握进度</span>
+        <strong>${totals.mastered} / ${totals.nodes} (${pct}%)</strong>
+      </div>
+      <div class="prog-bar"><div class="prog-bar__fill" style="width:${pct}%"></div></div>
+      <div class="prog-stats">
+        <span>学习中 ${totals.learning}</span>
+        <span>论文 ${ws.papers.checklist.checked}/${ws.papers.checklist.total}</span>
+        <span>清单 ${totals.checklistDone}/${totals.checklistTotal}</span>
+      </div>
+    `;
+    $('#badge-papers').textContent = `${ws.papers.checklist.checked}/${ws.papers.checklist.total}`;
+    $('#badge-inbox').textContent = String(ws.inbox.notes.length);
+  }
   const badgeEdges = $('#badge-edges');
   if (badgeEdges) badgeEdges.textContent = `${totals.totalEdges || 85} 边`;
 
@@ -417,10 +436,14 @@ function renderSidebar() {
         <button type="button" class="stage-nav-item ${isActive ? 'is-active' : ''}" data-open-stage="${st.id}">
           <div class="stage-nav-item__top">
             <span class="stage-nav-item__code">${escapeHtml(st.shortLabel)}</span>
-            <span class="stage-nav-item__code">${st.summary.counts.mastered}/${st.summary.totalNodes} · ${fusionHint}</span>
+            <span class="stage-nav-item__code">${
+              IS_PUBLIC_READER
+                ? `${st.summary.totalNodes} 节点 · ${fusionHint}`
+                : `${st.summary.counts.mastered}/${st.summary.totalNodes} · ${fusionHint}`
+            }</span>
           </div>
           <div class="stage-nav-item__title">${escapeHtml(st.title)}</div>
-          <div class="stage-mini-bar"><div class="stage-mini-bar__fill" style="width:${stPct}%"></div></div>
+          ${IS_PUBLIC_READER ? '' : `<div class="stage-mini-bar"><div class="stage-mini-bar__fill" style="width:${stPct}%"></div></div>`}
         </button>
       `;
     })
@@ -620,14 +643,15 @@ function renderGlobalDagView() {
                       class="gdag-node"
                       data-gdag-node="${n.id}"
                       data-stage-id="${st.id}"
-                      data-status="${n.computedStatus}"
-                      title="${escapeHtml(n.title)} (${escapeHtml(n.titleEn)}) · ${STATUS_TEXT[n.computedStatus]}"
+                      data-status="${IS_PUBLIC_READER ? 'public' : n.computedStatus}"
+                      data-track="${escapeHtml(st.track || 'foundation')}"
+                      title="${escapeHtml(n.title)} (${escapeHtml(n.titleEn)})${IS_PUBLIC_READER ? '' : ` · ${STATUS_TEXT[n.computedStatus]}`}"
                     >
                       <span class="gdag-node__top">
                         <span class="gdag-node__idx">${escapeHtml(n.indexLabel)}</span>
                         <span class="gdag-node__icons">
                           ${n.widget ? '<span class="gdag-icon-bolt" title="内置交互式模拟器">⚡</span>' : ''}
-                          <i class="status-dot status-dot--${n.computedStatus}"></i>
+                          ${IS_PUBLIC_READER ? '' : `<i class="status-dot status-dot--${n.computedStatus}"></i>`}
                         </span>
                       </span>
                       <span class="gdag-node__title">${escapeHtml(n.title)}</span>
@@ -659,7 +683,7 @@ function renderGlobalDagView() {
             <button type="button" data-gfilter="all" class="${f === 'all' ? 'is-active' : ''}">全量双轨</button>
             <button type="button" data-gfilter="agent" class="${f === 'agent' ? 'is-active' : ''}">Agent 轨</button>
             <button type="button" data-gfilter="ai" class="${f === 'ai' ? 'is-active' : ''}">AI Infra 轨</button>
-            <button type="button" data-gfilter="active" class="${f === 'active' ? 'is-active' : ''}">当前可学</button>
+            ${IS_PUBLIC_READER ? '' : `<button type="button" data-gfilter="active" class="${f === 'active' ? 'is-active' : ''}">当前可学</button>`}
             <button type="button" data-gfilter="widget" class="${f === 'widget' ? 'is-active' : ''}">⚡ 交互 (${ws.totals.widgets || 7})</button>
           </div>
           <div class="segmented" id="gdag-cross-group" title="控制非悬停时跨阶段连线的显示方式">
@@ -724,12 +748,16 @@ function renderGlobalDagView() {
 
         <footer class="dag-legend gdag-legend">
           <div class="dag-legend__items">
-            ${['mastered', 'learning', 'unlocked', 'locked']
-              .map(
-                (st) =>
-                  `<span class="dag-legend__item"><i class="status-dot status-dot--${st}"></i>${STATUS_TEXT[st]}</span>`
-              )
-              .join('')}
+            ${
+              IS_PUBLIC_READER
+                ? ''
+                : ['mastered', 'learning', 'unlocked', 'locked']
+                    .map(
+                      (st) =>
+                        `<span class="dag-legend__item"><i class="status-dot status-dot--${st}"></i>${STATUS_TEXT[st]}</span>`
+                    )
+                    .join('')
+            }
             <span class="gdag-legend-line"><i class="line-sample line-sample--solid"></i>阶段内</span>
             <span class="gdag-legend-line"><i class="line-sample line-sample--dash"></i>跨阶段</span>
           </div>
@@ -1281,22 +1309,26 @@ function renderStageView() {
     <div class="page-container">
       <header class="stage-head">
         <div>
-          <div class="stage-kicker">${escapeHtml(stage.shortLabel)} · ${stage.summary.totalNodes} 个知识节点 · ${stage.summary.counts.mastered} 已掌握</div>
+          <div class="stage-kicker">${escapeHtml(stage.shortLabel)} · ${stage.summary.totalNodes} 个知识节点${IS_PUBLIC_READER ? '' : ` · ${stage.summary.counts.mastered} 已掌握`}</div>
           <h1 class="stage-title">${escapeHtml(stage.title)}</h1>
           <p class="stage-sub">${escapeHtml(stage.subtitle)}</p>
         </div>
         <div class="stage-actions">
-          <div class="segmented" id="stage-filter-group">
-            <button type="button" data-filter="all" class="${state.stageFilter === 'all' ? 'is-active' : ''}">全部 (${stage.summary.totalNodes})</button>
-            <button type="button" data-filter="active" class="${state.stageFilter === 'active' ? 'is-active' : ''}">当前可学 (${activeNodes.length})</button>
-            <button type="button" data-filter="mastered" class="${state.stageFilter === 'mastered' ? 'is-active' : ''}">已掌握 (${stage.summary.counts.mastered})</button>
-          </div>
+          ${
+            IS_PUBLIC_READER
+              ? ''
+              : `<div class="segmented" id="stage-filter-group">
+                  <button type="button" data-filter="all" class="${state.stageFilter === 'all' ? 'is-active' : ''}">全部 (${stage.summary.totalNodes})</button>
+                  <button type="button" data-filter="active" class="${state.stageFilter === 'active' ? 'is-active' : ''}">当前可学 (${activeNodes.length})</button>
+                  <button type="button" data-filter="mastered" class="${state.stageFilter === 'mastered' ? 'is-active' : ''}">已掌握 (${stage.summary.counts.mastered})</button>
+                </div>`
+          }
           <button type="button" class="btn btn--sm" id="open-stage-readme">阶段说明</button>
         </div>
       </header>
 
       ${
-        activeNodes.length
+        !IS_PUBLIC_READER && activeNodes.length
           ? `<div class="quick-strip">
               <span class="quick-strip__label">建议立刻开始：</span>
               ${activeNodes
@@ -1320,7 +1352,9 @@ function renderStageView() {
                 <div class="fusion-summary__left">
                   <span class="fusion-summary__star">✦</span>
                   <span>本阶段已融通 ${stageResources.length} 项开源书 / 课程 / 源码${
-                    stagePapers.length ? ` · ${stagePapers.length} 篇核心论文（已读 ${stage.fusion.papersDone}/${stagePapers.length}）` : ''
+                    stagePapers.length
+                      ? ` · ${stagePapers.length} 篇核心论文${IS_PUBLIC_READER ? '' : `（已读 ${stage.fusion.papersDone}/${stagePapers.length}）`}`
+                      : ''
                   }</span>
                   <span class="fusion-summary__meta">全部精讲已内化到下方节点的 §4，无需外部东翻西找</span>
                 </div>
@@ -1352,14 +1386,15 @@ function renderStageView() {
                 ${
                   stagePapers.length
                     ? `<div>
-                        <div class="fusion-subhead">本阶段融通的核心论文（点击直达对应节点 §4 精要与勾选）</div>
+                        <div class="fusion-subhead">本阶段融通的核心论文（点击直达对应节点 §4 精要）</div>
                         <div class="fusion-chip-wrap">
                           ${stagePapers
                             .map((p) => {
                               const targetNode = pickPrimaryStageNode(p.nodeIds);
+                              const showDone = !IS_PUBLIC_READER && p.checked;
                               return `
-                                <button type="button" class="fusion-chip ${p.checked ? 'fusion-chip--done' : 'fusion-chip--paper'}" data-jump-fusion-node="${escapeHtml(targetNode)}" title="${escapeHtml(p.fullTitle)}">
-                                  <span>${p.checked ? '✓' : '▤'} ${escapeHtml(p.shortTitle)}</span>
+                                <button type="button" class="fusion-chip ${showDone ? 'fusion-chip--done' : 'fusion-chip--paper'}" data-jump-fusion-node="${escapeHtml(targetNode)}" title="${escapeHtml(p.fullTitle)}">
+                                  <span>${showDone ? '✓' : '▤'} ${escapeHtml(p.shortTitle)}</span>
                                   <small style="opacity:0.75">${escapeHtml(p.venue)}</small>
                                 </button>`;
                             })
@@ -1409,7 +1444,7 @@ function renderStageView() {
                               data-dag-slot
                               data-node-id="${n.id}"
                               data-stage-order="${n.stageOrder}"
-                              data-status="${n.computedStatus}"
+                              data-status="${IS_PUBLIC_READER ? 'unlocked' : n.computedStatus}"
                               data-prereqs="${n.prereqs.join(',')}"
                               data-dependents="${n.dependents.join(',')}"
                               ${hidden ? 'hidden' : ''}
@@ -1419,23 +1454,28 @@ function renderStageView() {
                                   <span class="dag-card__idx">${escapeHtml(n.indexLabel)}</span>
                                   <span style="display:flex;align-items:center;gap:5px">
                                     ${n.widget ? '<span class="mini-pill mini-pill--accent" title="内置交互式模拟器">⚡交互</span>' : ''}
-                                    ${n.labStatus && n.labStatus.passed === n.labStatus.total && n.labStatus.total > 0 ? '<span class="mini-pill mini-pill--ok">✓Lab</span>' : n.labs.length ? '<span class="mini-pill">Lab</span>' : ''}
-                                    <span class="status-pill status-pill--${n.computedStatus}">
-                                      <i class="status-dot status-dot--${n.computedStatus}"></i>
-                                      ${STATUS_TEXT[n.computedStatus]}
-                                    </span>
+                                    ${!IS_PUBLIC_READER && n.labStatus && n.labStatus.passed === n.labStatus.total && n.labStatus.total > 0 ? '<span class="mini-pill mini-pill--ok">✓Lab</span>' : n.labs.length ? '<span class="mini-pill">Lab</span>' : ''}
+                                    ${
+                                      IS_PUBLIC_READER
+                                        ? ''
+                                        : `<span class="status-pill status-pill--${n.computedStatus}">
+                                            <i class="status-dot status-dot--${n.computedStatus}"></i>
+                                            ${STATUS_TEXT[n.computedStatus]}
+                                          </span>`
+                                    }
                                   </span>
                                 </div>
                                 <div class="dag-card__title" title="${escapeHtml(n.title)}">${escapeHtml(n.title)}</div>
                                 <div class="dag-card__en" title="${escapeHtml(n.titleEn)}">${escapeHtml(n.titleEn)}</div>
                                 <div class="dag-card__foot">
                                   <span class="dag-card__metrics">
-                                    <span>掌握 ${n.mastery?.score || 0}%</span>
-                                    <span>· 清单 ${n.checklist.checked}/${n.checklist.total}</span>
-                                    ${(n.crossPrereqs || []).length ? `<span>· 跨前置 ${(n.crossPrereqs.length - (n.unmetCrossPrereqs || []).length)}/${n.crossPrereqs.length}</span>` : ''}
-                                    ${nf.paperCount ? `<span>· ${nf.paperCount} 论文</span>` : ''}
+                                    ${
+                                      IS_PUBLIC_READER
+                                        ? `<span>L1 ~${n.estTime?.l1Min || 20}m</span>${nf.resourceCount ? `<span>· ${nf.resourceCount} 源</span>` : ''}${nf.paperCount ? `<span>· ${nf.paperCount} 论文</span>` : ''}`
+                                        : `<span>掌握 ${n.mastery?.score || 0}%</span><span>· 清单 ${n.checklist.checked}/${n.checklist.total}</span>${(n.crossPrereqs || []).length ? `<span>· 跨前置 ${(n.crossPrereqs.length - (n.unmetCrossPrereqs || []).length)}/${n.crossPrereqs.length}</span>` : ''}${nf.paperCount ? `<span>· ${nf.paperCount} 论文</span>` : ''}`
+                                    }
                                   </span>
-                                  <span>进入 →</span>
+                                  <span>${IS_PUBLIC_READER ? '阅读 →' : '进入 →'}</span>
                                 </div>
                               </button>
                             </div>
@@ -1452,14 +1492,18 @@ function renderStageView() {
 
         <footer class="dag-legend">
           <div class="dag-legend__items">
-            ${['mastered', 'learning', 'unlocked', 'locked']
-              .map(
-                (st) =>
-                  `<span class="dag-legend__item"><i class="status-dot status-dot--${st}"></i>${STATUS_TEXT[st]}</span>`
-              )
-              .join('')}
+            ${
+              IS_PUBLIC_READER
+                ? `<span class="dag-legend__item">本阶段共 ${stage.summary.totalNodes} 个节点 · 全部开放阅读</span>`
+                : ['mastered', 'learning', 'unlocked', 'locked']
+                    .map(
+                      (st) =>
+                        `<span class="dag-legend__item"><i class="status-dot status-dot--${st}"></i>${STATUS_TEXT[st]}</span>`
+                    )
+                    .join('')
+            }
           </div>
-          <span>悬停任意卡片高亮前置依赖 · 点击进入节点融通学习台</span>
+          <span>悬停任意卡片高亮前置依赖 · 点击阅读讲义与交互实验</span>
         </footer>
       </section>
     </div>
@@ -1541,10 +1585,14 @@ function renderNodeWorkspace() {
           <span>/</span>
           <span>${escapeHtml(node.indexLabel)} · ${escapeHtml(node.stage)}</span>
         </div>
-        <span class="status-pill status-pill--${node.computedStatus}">
-          <i class="status-dot status-dot--${node.computedStatus}"></i>
-          当前状态：${STATUS_TEXT[node.computedStatus]}
-        </span>
+        ${
+          IS_PUBLIC_READER
+            ? ''
+            : `<span class="status-pill status-pill--${node.computedStatus}">
+                <i class="status-dot status-dot--${node.computedStatus}"></i>
+                当前状态：${STATUS_TEXT[node.computedStatus]}
+              </span>`
+        }
       </div>
 
       <header class="node-hero">
@@ -1553,47 +1601,55 @@ function renderNodeWorkspace() {
             <h1 class="node-hero__title">${escapeHtml(node.title)}</h1>
             <div class="node-hero__en">
               ${escapeHtml(node.titleEn)} · ${escapeHtml(node.stageId)}/${escapeHtml(node.id)}
-              · 预计用时：L1 ~${est.l1Min}m / L2 ~${Math.round((est.l2Min / 60) * 10) / 10}h / L3 ~${est.l3Min}m
+              · 预计阅读：L1 ~${est.l1Min}m / L2 ~${Math.round((est.l2Min / 60) * 10) / 10}h / L3 ~${est.l3Min}m
             </div>
           </div>
-          <div class="status-switcher" aria-label="切换学习状态">
-            <button type="button" data-set-status="todo" class="${node.rawStatus === 'todo' ? 'is-active' : ''}">
-              <i class="status-dot status-dot--${node.computedStatus === 'locked' ? 'locked' : 'unlocked'}"></i>待学
-            </button>
-            <button type="button" data-set-status="learning" class="${node.rawStatus === 'learning' ? 'is-active' : ''}">
-              <i class="status-dot status-dot--learning"></i>学习中
-            </button>
-            <button type="button" data-set-status="mastered" class="${node.rawStatus === 'mastered' ? 'is-active' : ''}">
-              <i class="status-dot status-dot--mastered"></i>已掌握
-            </button>
-          </div>
+          ${
+            IS_PUBLIC_READER
+              ? ''
+              : `<div class="status-switcher" aria-label="切换学习状态">
+                  <button type="button" data-set-status="todo" class="${node.rawStatus === 'todo' ? 'is-active' : ''}">
+                    <i class="status-dot status-dot--${node.computedStatus === 'locked' ? 'locked' : 'unlocked'}"></i>待学
+                  </button>
+                  <button type="button" data-set-status="learning" class="${node.rawStatus === 'learning' ? 'is-active' : ''}">
+                    <i class="status-dot status-dot--learning"></i>学习中
+                  </button>
+                  <button type="button" data-set-status="mastered" class="${node.rawStatus === 'mastered' ? 'is-active' : ''}">
+                    <i class="status-dot status-dot--mastered"></i>已掌握
+                  </button>
+                </div>`
+          }
         </div>
         <div class="deliverable-box">
           <div>
-            <span class="deliverable-box__tag">验收目标 Deliverable</span>
+            <span class="deliverable-box__tag">${IS_PUBLIC_READER ? '核心实战目标' : '验收目标 Deliverable'}</span>
             <span>${escapeHtml(node.deliverable)}</span>
           </div>
-          <span class="checklist-pill" id="hero-mastery-pill">掌握度 ${mastery.score}% · 清单 ${node.checklist.checked}/${node.checklist.total}</span>
-        </div>
-
-        <div class="mastery-strip">
-          <div class="mastery-strip__bar-wrap">
-            <div class="mastery-strip__head">
-              <span>量化掌握度证据追踪（推荐验收线 ≥ ${mastery.threshold}%）</span>
-              <strong style="color:${mastery.ready ? 'var(--mastered)' : 'var(--learning)'}">${mastery.score}% ${mastery.ready ? '· 已达标' : '· 进行中'}</strong>
-            </div>
-            <div class="prog-bar"><div class="prog-bar__fill ${mastery.ready ? 'prog-bar__fill--ok' : ''}" style="width:${mastery.score}%"></div></div>
-          </div>
-          <div class="mastery-pills">
-            <span class="m-pill">清单 ${mastery.breakdown.checklist.done}/${mastery.breakdown.checklist.total} (${mastery.breakdown.checklist.score}/35)</span>
-            <span class="m-pill">自检 ${mastery.breakdown.quiz.done}/${mastery.breakdown.quiz.total} (${mastery.breakdown.quiz.score}/25)</span>
-            <span class="m-pill ${mastery.breakdown.lab.verified ? 'm-pill--ok' : ''}">Lab (${mastery.breakdown.lab.score}/25)</span>
-            <span class="m-pill">笔记/论文 (${mastery.breakdown.output.score}/15)</span>
-          </div>
+          ${IS_PUBLIC_READER ? '' : `<span class="checklist-pill" id="hero-mastery-pill">掌握度 ${mastery.score}% · 清单 ${node.checklist.checked}/${node.checklist.total}</span>`}
         </div>
 
         ${
-          (node.unmetCrossPrereqs || []).length
+          IS_PUBLIC_READER
+            ? ''
+            : `<div class="mastery-strip">
+                <div class="mastery-strip__bar-wrap">
+                  <div class="mastery-strip__head">
+                    <span>量化掌握度证据追踪（推荐验收线 ≥ ${mastery.threshold}%）</span>
+                    <strong style="color:${mastery.ready ? 'var(--mastered)' : 'var(--learning)'}">${mastery.score}% ${mastery.ready ? '· 已达标' : '· 进行中'}</strong>
+                  </div>
+                  <div class="prog-bar"><div class="prog-bar__fill ${mastery.ready ? 'prog-bar__fill--ok' : ''}" style="width:${mastery.score}%"></div></div>
+                </div>
+                <div class="mastery-pills">
+                  <span class="m-pill">清单 ${mastery.breakdown.checklist.done}/${mastery.breakdown.checklist.total} (${mastery.breakdown.checklist.score}/35)</span>
+                  <span class="m-pill">自检 ${mastery.breakdown.quiz.done}/${mastery.breakdown.quiz.total} (${mastery.breakdown.quiz.score}/25)</span>
+                  <span class="m-pill ${mastery.breakdown.lab.verified ? 'm-pill--ok' : ''}">Lab (${mastery.breakdown.lab.score}/25)</span>
+                  <span class="m-pill">笔记/论文 (${mastery.breakdown.output.score}/15)</span>
+                </div>
+              </div>`
+        }
+
+        ${
+          !IS_PUBLIC_READER && (node.unmetCrossPrereqs || []).length
             ? `<div class="cross-prereq-banner">
                 <span>⚡ 跨阶段建议前置尚未点亮 mastered：</span>
                 <div class="cross-prereq-chips">
@@ -1619,7 +1675,9 @@ function renderNodeWorkspace() {
                 <div class="fusion-summary__left">
                   <span class="fusion-summary__star">✦</span>
                   <span>本节已融通：${nodeResources.length} 项开源书 / 课 / 源码${
-                    nodePapers.length ? ` · ${nodePapers.length} 篇论文（已读 <span id="node-paper-progress">${papersDone}/${nodePapers.length}</span>）` : ''
+                    nodePapers.length
+                      ? ` · ${nodePapers.length} 篇论文${IS_PUBLIC_READER ? '' : `（已读 <span id="node-paper-progress">${papersDone}/${nodePapers.length}</span>）`}`
+                      : ''
                   }</span>
                 </div>
                 <div class="fusion-summary__right">
@@ -1631,13 +1689,17 @@ function renderNodeWorkspace() {
                 ${
                   nodePapers.length
                     ? `<div>
-                        <div class="fusion-subhead">本节点核心论文（勾选即同步全局论文进度）</div>
+                        <div class="fusion-subhead">${IS_PUBLIC_READER ? '本节点核心论文' : '本节点核心论文（勾选即同步全局论文进度）'}</div>
                         <div class="fusion-paper-list">
                           ${nodePapers
                             .map(
                               (p) => `
-                            <div class="fusion-paper-row ${p.checked ? 'is-checked' : ''}" data-paper-row="${p.paperIndex}">
-                              <input type="checkbox" class="studio-paper-checkbox" style="margin-top:3px" data-node-paper-idx="${p.paperIndex}" ${p.checked ? 'checked' : ''} />
+                            <div class="fusion-paper-row ${!IS_PUBLIC_READER && p.checked ? 'is-checked' : ''}" data-paper-row="${p.paperIndex}">
+                              ${
+                                IS_PUBLIC_READER
+                                  ? '<span style="margin-top:2px;opacity:0.65">▤</span>'
+                                  : `<input type="checkbox" class="studio-paper-checkbox" style="margin-top:3px" data-node-paper-idx="${p.paperIndex}" ${p.checked ? 'checked' : ''} />`
+                              }
                               <div>
                                 <div class="fusion-paper-row__head">
                                   <span class="fusion-kind-badge fusion-kind-badge--${p.priority === 'P0' ? 'p0' : 'p1'}">${escapeHtml(p.priority)}</span>
@@ -1792,9 +1854,13 @@ function renderNodeWorkspace() {
                     </div>
                     <div style="font-weight:600">${escapeHtml(p.title)}</div>
                   </div>
-                  <span class="status-pill status-pill--${p.computedStatus}">
-                    <i class="status-dot status-dot--${p.computedStatus}"></i>${STATUS_TEXT[p.computedStatus]}
-                  </span>
+                  ${
+                    IS_PUBLIC_READER
+                      ? '<span style="font-size:12px;color:var(--ink-muted)">阅读 →</span>'
+                      : `<span class="status-pill status-pill--${p.computedStatus}">
+                          <i class="status-dot status-dot--${p.computedStatus}"></i>${STATUS_TEXT[p.computedStatus]}
+                        </span>`
+                  }
                 </button>`;
                   })
                   .join('')}</div>`
@@ -1802,7 +1868,7 @@ function renderNodeWorkspace() {
           }
         </div>
         <div>
-          <h3 class="rel-col__title">后续解锁（阶段内 + 跨阶段） →</h3>
+          <h3 class="rel-col__title">${IS_PUBLIC_READER ? '后续进阶延伸 →' : '后续解锁（阶段内 + 跨阶段） →'}</h3>
           ${
             allDependents.length
               ? `<div class="rel-list">${allDependents
@@ -1816,13 +1882,17 @@ function renderNodeWorkspace() {
                     </div>
                     <div style="font-weight:600">${escapeHtml(d.title)}</div>
                   </div>
-                  <span class="status-pill status-pill--${d.computedStatus}">
-                    <i class="status-dot status-dot--${d.computedStatus}"></i>${STATUS_TEXT[d.computedStatus]}
-                  </span>
+                  ${
+                    IS_PUBLIC_READER
+                      ? '<span style="font-size:12px;color:var(--ink-muted)">阅读 →</span>'
+                      : `<span class="status-pill status-pill--${d.computedStatus}">
+                          <i class="status-dot status-dot--${d.computedStatus}"></i>${STATUS_TEXT[d.computedStatus]}
+                        </span>`
+                  }
                 </button>`;
                   })
                   .join('')}</div>`
-              : `<div class="rel-empty">路线收官节点 · 通关后可蒸馏发布到展示站</div>`
+              : `<div class="rel-empty">${IS_PUBLIC_READER ? '该方向收官专题' : '路线收官节点 · 通关后可蒸馏发布到展示站'}</div>`
           }
         </div>
       </section>
@@ -2015,12 +2085,9 @@ function enhanceLectureProse(proseEl, stage, node) {
     mountNodeWidget(slot, node.widget, node.id);
   }
 
-  // 3. Inject Lab runner status / verification bar at top of §6
+  // 3. Inject Lab runner bar at top of §6
   const sec6 = $('section.lecture-sec[data-sec="6"]', proseEl);
   if (sec6) {
-    const labBar = document.createElement('div');
-    labBar.className = 'lab-evidence-bar';
-    const hasAuto = node.labStatus && node.labStatus.total > 0;
     const quickLabLinks = (node.labs || [])
       .slice(0, 4)
       .map(
@@ -2028,63 +2095,72 @@ function enhanceLectureProse(proseEl, stage, node) {
           `<button type="button" class="quick-chip quick-chip--sm" data-open-lab-file="${escapeHtml(l.path)}">${escapeHtml(l.name)}</button>`
       )
       .join('');
-    labBar.innerHTML = `
-      <div class="lab-evidence-bar__top">
-        <div>
-          <strong>实验验证状态（占掌握度 25%）：</strong>
-          ${
-            hasAuto
-              ? `<span style="color:var(--mastered);font-weight:600">✓ 自动化测试 ${node.labStatus.passed}/${node.labStatus.total} 通过（${escapeHtml(node.labStatus.hardware)}）</span>`
-              : node.labManualVerified
-                ? `<span style="color:var(--mastered);font-weight:600">✓ 已手动确认完成本节动手实验</span>`
-                : `<span>本地运行 <code>python scripts/run-labs.py --node ${escapeHtml(node.id)}</code> 可自动写入验收记录，或完成实验后手动勾选：</span>`
-          }
-        </div>
-        ${
-          hasAuto
-            ? ''
-            : `<label class="quiz-pass-toggle">
-                <input type="checkbox" id="chk-lab-manual" ${node.labManualVerified ? 'checked' : ''} />
-                <span>我已完成本节实验验证</span>
-              </label>`
-        }
-      </div>
-      ${quickLabLinks ? `<div class="lab-evidence-bar__files"><span>快捷打开实验模板：</span>${quickLabLinks}</div>` : ''}
-    `;
-    const h2 = sec6.querySelector('h2');
-    if (h2) h2.insertAdjacentElement('afterend', labBar);
-    else sec6.prepend(labBar);
+    if (!IS_PUBLIC_READER || quickLabLinks) {
+      const labBar = document.createElement('div');
+      labBar.className = 'lab-evidence-bar';
+      const hasAuto = node.labStatus && node.labStatus.total > 0;
+      labBar.innerHTML = IS_PUBLIC_READER
+        ? `<div class="lab-evidence-bar__files"><strong>配套可运行实验代码：</strong>${quickLabLinks}</div>`
+        : `
+          <div class="lab-evidence-bar__top">
+            <div>
+              <strong>实验验证状态（占掌握度 25%）：</strong>
+              ${
+                hasAuto
+                  ? `<span style="color:var(--mastered);font-weight:600">✓ 自动化测试 ${node.labStatus.passed}/${node.labStatus.total} 通过（${escapeHtml(node.labStatus.hardware)}）</span>`
+                  : node.labManualVerified
+                    ? `<span style="color:var(--mastered);font-weight:600">✓ 已手动确认完成本节动手实验</span>`
+                    : `<span>本地运行 <code>python scripts/run-labs.py --node ${escapeHtml(node.id)}</code> 可自动写入验收记录，或完成实验后手动勾选：</span>`
+              }
+            </div>
+            ${
+              hasAuto
+                ? ''
+                : `<label class="quiz-pass-toggle">
+                    <input type="checkbox" id="chk-lab-manual" ${node.labManualVerified ? 'checked' : ''} />
+                    <span>我已完成本节实验验证</span>
+                  </label>`
+            }
+          </div>
+          ${quickLabLinks ? `<div class="lab-evidence-bar__files"><span>快捷打开实验模板：</span>${quickLabLinks}</div>` : ''}
+        `;
+      const h2 = sec6.querySelector('h2');
+      if (h2) h2.insertAdjacentElement('afterend', labBar);
+      else sec6.prepend(labBar);
 
-    labBar.querySelectorAll('[data-open-lab-file]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        state.editorMode = 'read';
-        loadAndRenderNodeFile(btn.dataset.openLabFile);
+      labBar.querySelectorAll('[data-open-lab-file]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.editorMode = 'read';
+          loadAndRenderNodeFile(btn.dataset.openLabFile);
+        });
       });
-    });
 
-    labBar.querySelector('#chk-lab-manual')?.addEventListener('change', async (e) => {
-      await toggleLabManualVerified(stage.id, node.id, e.target.checked);
-    });
+      labBar.querySelector('#chk-lab-manual')?.addEventListener('change', async (e) => {
+        await toggleLabManualVerified(stage.id, node.id, e.target.checked);
+      });
+    }
   }
 
-  // 4. Inject interactive self-check pass toggles inside §7 <details>
-  const passedSet = new Set((node.quizPassed || []).map(Number));
-  $$('section.lecture-sec[data-sec="7"] details[data-quiz-index]', proseEl).forEach((det) => {
-    const qIdx = Number(det.dataset.quizIndex);
-    const bar = document.createElement('div');
-    bar.className = 'quiz-pass-bar';
-    const checked = passedSet.has(qIdx);
-    bar.innerHTML = `
-      <label class="quiz-pass-toggle">
-        <input type="checkbox" data-quiz-pass-idx="${qIdx}" ${checked ? 'checked' : ''} />
-        <span>已独立闭卷口述 / 推导过关（计入掌握度 25%）</span>
-      </label>
-    `;
-    det.appendChild(bar);
-    bar.querySelector('input')?.addEventListener('change', async (e) => {
-      await toggleQuizPassed(stage.id, node.id, qIdx, e.target.checked);
+  // 4. Inject interactive self-check pass toggles inside §7 <details> (local study mode only)
+  if (!IS_PUBLIC_READER) {
+    const passedSet = new Set((node.quizPassed || []).map(Number));
+    $$('section.lecture-sec[data-sec="7"] details[data-quiz-index]', proseEl).forEach((det) => {
+      const qIdx = Number(det.dataset.quizIndex);
+      const bar = document.createElement('div');
+      bar.className = 'quiz-pass-bar';
+      const checked = passedSet.has(qIdx);
+      bar.innerHTML = `
+        <label class="quiz-pass-toggle">
+          <input type="checkbox" data-quiz-pass-idx="${qIdx}" ${checked ? 'checked' : ''} />
+          <span>已独立闭卷口述 / 推导过关（计入掌握度 25%）</span>
+        </label>
+      `;
+      det.appendChild(bar);
+      bar.querySelector('input')?.addEventListener('change', async (e) => {
+        await toggleQuizPassed(stage.id, node.id, qIdx, e.target.checked);
+      });
     });
-  });
+  }
 }
 
 async function toggleQuizPassed(stageId, nodeId, quizIndex, passed) {
@@ -2275,7 +2351,12 @@ function bindDocumentInteractions(root, file, rerenderFn) {
 }
 
 function bindProseHandlers(proseEl, file, rerenderFn) {
-  if (IS_STATIC) {
+  if (IS_PUBLIC_READER) {
+    $$('.studio-task-checkbox, .studio-paper-checkbox', proseEl).forEach((box) => {
+      box.disabled = true;
+      box.checked = false;
+    });
+  } else if (IS_STATIC) {
     const { checkboxes } = readStaticOverrides();
     const saved = checkboxes[file.path];
     if (saved) {
@@ -2290,7 +2371,8 @@ function bindProseHandlers(proseEl, file, rerenderFn) {
     }
   }
 
-  $$('.studio-task-checkbox', proseEl).forEach((box) => {
+  if (!IS_PUBLIC_READER) {
+    $$('.studio-task-checkbox', proseEl).forEach((box) => {
     box.addEventListener('change', async () => {
       const idx = Number(box.dataset.checkboxIndex);
       if (IS_STATIC) {
@@ -2345,6 +2427,7 @@ function bindProseHandlers(proseEl, file, rerenderFn) {
       }
     });
   });
+  }
 
   $$('[data-workspace-href]', proseEl).forEach((link) => {
     link.addEventListener('click', (e) => {
@@ -2582,13 +2665,14 @@ async function commitNodeStatus(stageId, nodeId, nextStatus) {
 
 /* View C: Unified Overview (Progress + Roadmap + Publish Guide) */
 async function renderOverviewView(tab = 'progress') {
+  if (IS_PUBLIC_READER) tab = 'roadmap';
   state.overviewTab = tab;
   const fileMap = {
     progress: 'PROGRESS.md',
     roadmap: 'ROADMAP.md',
     publish: 'templates/publish-to-site.md',
   };
-  const targetPath = fileMap[tab] || 'PROGRESS.md';
+  const targetPath = fileMap[tab] || 'ROADMAP.md';
   const file = await fetchFile(targetPath);
   state.activeFile = file;
   state.activeFilePath = file.path;
@@ -2605,15 +2689,15 @@ async function renderOverviewView(tab = 'progress') {
     },
     roadmap: {
       kicker: 'CURRICULUM TOPOLOGY · ROADMAP.md',
-      heading: '六阶段总路线图',
-      sub: '43 个细粒度知识节点的宏观顺序、层排布与验收目标总表。',
+      heading: 'AI × Agent Infra 双轨总路线图',
+      sub: '6 阶段 43 个知识节点的宏观拓扑、前置依赖与核心实战目标总表。',
     },
     publish: {
       kicker: 'DISTILLATION SPEC · templates/publish-to-site.md',
       heading: '展示站单向蒸馏规范',
       sub: '将学透验收过的节点精华按同构契约蒸馏到对外主页的操作清单。',
     },
-  }[tab] || { kicker: '', heading: '全局学习总览与路线', sub: '' };
+  }[tab] || { kicker: '', heading: '全局路线图', sub: '' };
 
   workspace.innerHTML = `
     <div class="page-container">
@@ -2637,19 +2721,23 @@ async function renderOverviewView(tab = 'progress') {
         </div>
       </header>
 
-      <div class="workspace-bar" style="margin-top:16px">
-        <div class="tab-strip">
-          <button type="button" class="doc-tab ${tab === 'progress' ? 'is-active' : ''}" data-overview-tab="progress">
-            进度总览与日志
-          </button>
-          <button type="button" class="doc-tab ${tab === 'roadmap' ? 'is-active' : ''}" data-overview-tab="roadmap">
-            六阶段总路线图
-          </button>
-          <button type="button" class="doc-tab ${tab === 'publish' ? 'is-active' : ''}" data-overview-tab="publish">
-            展示站蒸馏规范
-          </button>
-        </div>
-      </div>
+      ${
+        IS_PUBLIC_READER
+          ? ''
+          : `<div class="workspace-bar" style="margin-top:16px">
+              <div class="tab-strip">
+                <button type="button" class="doc-tab ${tab === 'progress' ? 'is-active' : ''}" data-overview-tab="progress">
+                  进度总览与日志
+                </button>
+                <button type="button" class="doc-tab ${tab === 'roadmap' ? 'is-active' : ''}" data-overview-tab="roadmap">
+                  六阶段总路线图
+                </button>
+                <button type="button" class="doc-tab ${tab === 'publish' ? 'is-active' : ''}" data-overview-tab="publish">
+                  展示站蒸馏规范
+                </button>
+              </div>
+            </div>`
+      }
 
       ${
         tab === 'progress'
@@ -2845,19 +2933,23 @@ function renderLibraryMatrixHtml() {
   if (filteredPapers.length) {
     html += `
       <div class="library-section-title">
-        <span>核心与前沿论文（原地勾选进度）</span>
-        <span class="fusion-summary__meta">显示 ${filteredPapers.length} / ${fusion.papers.length} 篇（已读 ${ws.papers.checklist.checked}/${ws.papers.checklist.total}）</span>
+        <span>${IS_PUBLIC_READER ? '核心与前沿论文' : '核心与前沿论文（原地勾选进度）'}</span>
+        <span class="fusion-summary__meta">显示 ${filteredPapers.length} / ${fusion.papers.length} 篇${IS_PUBLIC_READER ? '' : `（已读 ${ws.papers.checklist.checked}/${ws.papers.checklist.total}）`}</span>
       </div>
       <div class="library-matrix">
         ${filteredPapers
           .map(
             (p) => `
-          <div class="library-card ${p.checked ? 'library-card--checked' : ''}" data-matrix-paper-card="${p.paperIndex}">
+          <div class="library-card ${!IS_PUBLIC_READER && p.checked ? 'library-card--checked' : ''}" data-matrix-paper-card="${p.paperIndex}">
             <div class="library-card__head">
               <div class="library-card__badges">
-                <label class="paper-check-label" title="标记为已读">
-                  <input type="checkbox" class="studio-paper-checkbox" data-matrix-paper-idx="${p.paperIndex}" ${p.checked ? 'checked' : ''} />
-                </label>
+                ${
+                  IS_PUBLIC_READER
+                    ? ''
+                    : `<label class="paper-check-label" title="标记为已读">
+                        <input type="checkbox" class="studio-paper-checkbox" data-matrix-paper-idx="${p.paperIndex}" ${p.checked ? 'checked' : ''} />
+                      </label>`
+                }
                 <span class="fusion-kind-badge fusion-kind-badge--${p.priority === 'P0' ? 'p0' : 'p1'}">${escapeHtml(p.priority)}</span>
                 <span class="fusion-kind-badge">${escapeHtml(p.venue)}</span>
               </div>
@@ -2932,7 +3024,9 @@ async function renderLibraryView(tab = 'matrix') {
     <div class="page-container ${!isMatrix && state.editorMode === 'split' ? 'page-container--split' : ''}">
       <header class="stage-head">
         <div>
-          <div class="stage-kicker" id="library-kicker">UNIFIED FUSION INDEX · ${ws.totals.fusedResources || 0} 项开源资源 · ${ws.papers.checklist.checked}/${ws.papers.checklist.total} 论文已读</div>
+          <div class="stage-kicker" id="library-kicker">UNIFIED FUSION INDEX · ${ws.totals.fusedResources || 0} 项开源资源 · ${
+            IS_PUBLIC_READER ? `${ws.papers.checklist.total} 篇核心论文` : `${ws.papers.checklist.checked}/${ws.papers.checklist.total} 论文已读`
+          }</div>
           <h1 class="stage-title">融通总索引（书 · 课 · 源码 · 论文）</h1>
           <p class="stage-sub">所有开源书、公开课、标杆源码与 35 篇顶会论文均已拆解织入 43 个学习节点；点任意节点胶囊即可直达对应的 §4 融通精讲。</p>
         </div>
@@ -2962,7 +3056,7 @@ async function renderLibraryView(tab = 'matrix') {
             ✦ 融通交互矩阵
           </button>
           <button type="button" class="doc-tab ${tab === 'papers/README.md' ? 'is-active' : ''}" data-open-library="papers/README.md">
-            论文总目原文 (${ws.papers.checklist.checked}/${ws.papers.checklist.total})
+            论文总目原文 (${IS_PUBLIC_READER ? `${ws.papers.checklist.total} 篇` : `${ws.papers.checklist.checked}/${ws.papers.checklist.total}`})
           </button>
           <button type="button" class="doc-tab ${tab === 'GITHUB_RESOURCES.md' ? 'is-active' : ''}" data-open-library="GITHUB_RESOURCES.md">
             GitHub 总库原文
@@ -2999,7 +3093,7 @@ async function renderLibraryView(tab = 'matrix') {
                   ['books-courses', '开源书与公开课'],
                   ['repos', '标杆源码与工具'],
                   ['papers', '全部论文'],
-                  ['papers-unread', '未读论文'],
+                  ...(IS_PUBLIC_READER ? [] : [['papers-unread', '未读论文']]),
                 ]
                   .map(
                     ([val, label]) =>
@@ -3258,7 +3352,7 @@ function setupGlobalListeners() {
     if (prose) renderMermaidDiagrams(prose);
   });
 
-  $('#refresh-workspace').addEventListener('click', async () => {
+  $('#refresh-workspace')?.addEventListener('click', async () => {
     if (IS_STATIC) {
       if (!window.confirm('重置当前浏览器中暂存的勾选和状态覆盖，恢复到仓库发布时的状态？')) return;
       localStorage.removeItem(STATIC_STORE_KEY);
@@ -3418,7 +3512,16 @@ function setupGlobalListeners() {
 
 async function boot() {
   applyTheme(localStorage.getItem('studio-theme') || 'light');
-  if (IS_STATIC) {
+  if (IS_PUBLIC_READER) {
+    document.documentElement.dataset.readerMode = 'public';
+    const foot = $('.sidebar__foot');
+    if (foot) {
+      foot.innerHTML = `
+        <a class="text-btn" href="https://kanzaler123.github.io/" style="font-weight:600">← 返回 Kanzaler 主页</a>
+        <a class="text-btn" href="https://github.com/kanzaler123/ai-infra-study" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+      `;
+    }
+  } else if (IS_STATIC) {
     const hint = $('#studio-mode-hint');
     if (hint) hint.textContent = 'GitHub Pages 在线版 · 勾选暂存本机';
     const refBtn = $('#refresh-workspace');
@@ -3442,7 +3545,10 @@ async function boot() {
   }
   if (hash.startsWith('#view=')) {
     const v = decodeURIComponent(hash.slice(6));
-    if (['global-dag', 'overview', 'library', 'inbox', 'progress', 'papers', 'github', 'roadmap', 'publish'].includes(v)) {
+    const allowed = IS_PUBLIC_READER
+      ? ['global-dag', 'overview', 'library', 'papers', 'github', 'roadmap']
+      : ['global-dag', 'overview', 'library', 'inbox', 'progress', 'papers', 'github', 'roadmap', 'publish'];
+    if (allowed.includes(v)) {
       return navigateToUtility(v);
     }
   }
