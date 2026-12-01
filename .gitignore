@@ -1,0 +1,29 @@
+# Do NOT commit the separate personal homepage repo sitting alongside this workspace
+kanzaler123.github.io/
+
+# Studio dependencies & static build artifacts
+studio/node_modules/
+node_modules/
+dist/
+
+# Python / ML / Profiling artifacts
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.pt
+*.pth
+*.bin
+*.safetensors
+*.onnx
+*.nsys-rep
+*.sqlite
+*.qdrep
+*.ncu-rep
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

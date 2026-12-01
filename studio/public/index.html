@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI × Agent Infra · Study Studio</title>
+  <link rel="stylesheet" href="./vendor/katex/katex.min.css" />
+  <link id="hljs-theme-link" rel="stylesheet" href="./vendor/hljs-styles/github.min.css" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Left Navigation Sidebar -->
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar__brand">
+        <div class="brand-mark">
+          <span class="brand-dot"></span>
+          <div>
+            <div class="brand-title">Infra Study Studio</div>
+            <div class="brand-sub">AI Infra × Agent Infra</div>
+          </div>
+        </div>
+        <button type="button" class="icon-btn" id="theme-toggle" title="切换浅色 / 夜间模式" aria-label="切换主题">
+          <span id="theme-icon">☾</span>
+        </button>
+      </div>
+
+      <div class="sidebar__progress" id="global-progress"></div>
+
+      <button type="button" class="search-trigger" id="open-search">
+        <span class="search-trigger__icon">⌕</span>
+        <span class="search-trigger__label">搜索节点、笔记、论文…</span>
+        <kbd>Ctrl K</kbd>
+      </button>
+
+      <div class="sidebar__section sidebar__section--stages">
+        <div class="sidebar__label">六阶段学习地图（DAG）</div>
+        <nav class="stage-nav" id="stage-nav"></nav>
+      </div>
+
+      <div class="sidebar__section">
+        <div class="sidebar__label">全局与融通工具</div>
+        <nav class="nav-list" id="utility-nav">
+          <button type="button" class="nav-item" data-view="overview">
+            <span class="nav-item__icon">◎</span>
+            <span class="nav-item__text">总览与路线</span>
+          </button>
+          <button type="button" class="nav-item" data-view="library">
+            <span class="nav-item__icon">✦</span>
+            <span class="nav-item__text">融通总索引</span>
+            <span class="nav-badge" id="badge-papers">0/0</span>
+          </button>
+          <button type="button" class="nav-item" data-view="inbox">
+            <span class="nav-item__icon">✎</span>
+            <span class="nav-item__text">碎片草稿箱</span>
+            <span class="nav-badge" id="badge-inbox">0</span>
+          </button>
+        </nav>
+      </div>
+
+      <div class="sidebar__foot">
+        <span class="foot-hint" id="studio-mode-hint">本地实时读写 · 不影响展示站</span>
+        <button type="button" class="text-btn" id="refresh-workspace" title="重新扫描磁盘文件">刷新</button>
+      </div>
+    </aside>
+
+    <!-- Main Workspace Area -->
+    <main class="workspace" id="workspace">
+      <div class="loading-state">正在加载本地学习工作台…</div>
+    </main>
+  </div>
+
+  <!-- Global Search Command Palette -->
+  <div class="modal-backdrop" id="search-modal" hidden>
+    <div class="command-palette" role="dialog" aria-modal="true" aria-label="全局搜索">
+      <div class="command-palette__head">
+        <span class="command-palette__icon">⌕</span>
+        <input
+          type="text"
+          id="search-input"
+          class="command-palette__input"
+          placeholder="输入关键词搜索 43 个知识节点、个人笔记、论文与草稿…"
+          autocomplete="off"
+        />
+        <kbd>ESC</kbd>
+      </div>
+      <div class="command-palette__body" id="search-results">
+        <div class="search-empty">键入关键词开始检索（如 FlashAttention、MCP、沙箱、ZeRO、XGrammar）</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Create Note Modal -->
+  <div class="modal-backdrop" id="create-note-modal" hidden>
+    <div class="dialog-card" role="dialog" aria-modal="true" aria-label="新建笔记">
+      <div class="dialog-card__head">
+        <h3 id="create-note-title">新建笔记</h3>
+        <button type="button" class="icon-btn" data-close-modal="create-note-modal">✕</button>
+      </div>
+      <form id="create-note-form" class="dialog-form">
+        <input type="hidden" name="scope" id="cn-scope" />
+        <input type="hidden" name="stageId" id="cn-stage" />
+        <input type="hidden" name="nodeId" id="cn-node" />
+
+        <label class="field">
+          <span>笔记标题</span>
+          <input type="text" name="title" id="cn-title" required placeholder="例如：KV Cache 显存与带宽速算" />
+        </label>
+
+        <label class="field">
+          <span>文件名（自动补 .md，留空按标题生成）</span>
+          <input type="text" name="filename" id="cn-filename" placeholder="例如：kv-cache-math" />
+        </label>
+
+        <label class="field">
+          <span>内容模板</span>
+          <select name="template" id="cn-template">
+            <option value="concept">概念与原理笔记（瓶颈 / 机制 / Trade-off / 误解）</option>
+            <option value="lab">实验与压测日志（假设 / 环境 / 实测表 / Trace）</option>
+            <option value="paper">论文精读笔记（背景 / 核心机制 / 消融 / 质疑）</option>
+            <option value="blank">空白 Markdown 笔记</option>
+          </select>
+        </label>
+
+        <div class="dialog-actions">
+          <button type="button" class="btn btn--ghost" data-close-modal="create-note-modal">取消</button>
+          <button type="submit" class="btn btn--primary">创建并进入编辑</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Mastered Deliverable Gate Modal -->
+  <div class="modal-backdrop" id="mastered-modal" hidden>
+    <div class="dialog-card" role="dialog" aria-modal="true" aria-label="验收确认">
+      <div class="dialog-card__head">
+        <h3>验收门禁 · 确认标记为「已掌握」</h3>
+        <button type="button" class="icon-btn" data-close-modal="mastered-modal">✕</button>
+      </div>
+      <div class="dialog-body">
+        <p class="dialog-lead">按照学习闭环原则，仅当你真正完成了本节点的验收目标后，再点亮 <strong>mastered</strong> 解锁下游节点：</p>
+        <blockquote class="gate-deliverable" id="gate-deliverable"></blockquote>
+        <div class="gate-meta" id="gate-checklist-summary"></div>
+      </div>
+      <div class="dialog-actions">
+        <button type="button" class="btn btn--ghost" data-close-modal="mastered-modal">再学一会儿</button>
+        <button type="button" class="btn btn--emerald" id="confirm-mastered-btn">确认已完成验收，解锁后续</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Stack -->
+  <div class="toast-stack" id="toast-stack"></div>
+
+  <script src="./vendor/mermaid/mermaid.min.js"></script>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

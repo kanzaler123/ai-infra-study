@@ -1,0 +1,19 @@
+{
+  "name": "ai-infra-study-studio",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Local interactive study studio for AI Infra & Agent Infra learning workspace",
+  "scripts": {
+    "start": "node server.mjs",
+    "dev": "node --watch server.mjs",
+    "build:web": "node build-static.mjs"
+  },
+  "dependencies": {
+    "gray-matter": "^4.0.3",
+    "highlight.js": "^11.11.1",
+    "katex": "^0.19.1",
+    "marked": "^15.0.7",
+    "mermaid": "^11.6.0"
+  }
+}
