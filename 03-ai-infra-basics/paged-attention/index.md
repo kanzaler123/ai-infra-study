@@ -7,6 +7,7 @@ stageEn: Kernels & KV Cache
 stageOrder: 2
 order: 2
 prereqs: [kv-cache-phases]
+crossPrereqs: [linux-process-mem]
 status: todo
 deliverable: 手写带 BlockTable 与空闲块池的迷你分页 KV 管理器，验证碎片消除与 Copy-on-Write
 ---

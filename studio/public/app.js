@@ -1,5 +1,8 @@
+import { mountNodeWidget } from './widgets.js';
+
 const IS_STATIC = Boolean(window.__STUDIO_STATIC__);
 const STATIC_STORE_KEY = 'ai-infra-studio-static-v1';
+const READING_TIER_KEY = 'studio-reading-tier';
 
 const STATUS_TEXT = {
   mastered: '已掌握',
@@ -13,7 +16,9 @@ const state = {
   baseWorkspace: null,
   workspace: null,
   staticSearchCorpus: null,
-  view: 'stage', // stage | node | overview | library | inbox
+  view: 'global-dag', // global-dag | stage | node | overview | library | inbox
+  globalTrackFilter: 'all', // all | agent | ai | active | widget
+  readingTier: localStorage.getItem(READING_TIER_KEY) || 'L1', // L1 | L2 | L3
   overviewTab: 'progress', // progress | roadmap | publish
   libraryTab: 'matrix', // matrix | papers/README.md | GITHUB_RESOURCES.md | papers/<note>.md
   libraryStageFilter: 'all',
@@ -40,9 +45,11 @@ function readStaticOverrides() {
     return {
       statuses: parsed.statuses && typeof parsed.statuses === 'object' ? parsed.statuses : {},
       checkboxes: parsed.checkboxes && typeof parsed.checkboxes === 'object' ? parsed.checkboxes : {},
+      quizPassed: parsed.quizPassed && typeof parsed.quizPassed === 'object' ? parsed.quizPassed : {},
+      labVerified: parsed.labVerified && typeof parsed.labVerified === 'object' ? parsed.labVerified : {},
     };
   } catch {
-    return { statuses: {}, checkboxes: {} };
+    return { statuses: {}, checkboxes: {}, quizPassed: {}, labVerified: {} };
   }
 }
 
@@ -50,12 +57,80 @@ function writeStaticOverrides(overrides) {
   localStorage.setItem(STATIC_STORE_KEY, JSON.stringify(overrides));
 }
 
+function computeClientMastery(node) {
+  const checklistRatio = node.checklist.total > 0 ? node.checklist.checked / node.checklist.total : 1;
+  const quizTotal = node.quizCount || 0;
+  const quizDone = Math.min(quizTotal, (node.quizPassed || []).length);
+  const quizRatio = quizTotal > 0 ? quizDone / quizTotal : 1;
+
+  let labRatio = 0;
+  let labSummary = '尚未配置或运行 Lab';
+  if (node.labStatus && node.labStatus.total > 0) {
+    labRatio = node.labStatus.passed / node.labStatus.total;
+    labSummary = `自动测试 ${node.labStatus.passed}/${node.labStatus.total} 通过 (${node.labStatus.hardware})`;
+  } else if (node.labManualVerified) {
+    labRatio = 1;
+    labSummary = '已手动确认完成实验验收';
+  } else if ((node.labs || []).length > 0) {
+    labRatio = 0.25;
+    labSummary = `已有 ${node.labs.length} 个实验文件，待运行测试`;
+  }
+
+  const paperCount = node.fusion?.paperCount || 0;
+  const papersDone = node.fusion?.papersDone || 0;
+  const hasNote = (node.notes || []).length > 0;
+  let outputRatio = 0;
+  let outputSummary = '待沉淀个人笔记';
+  if (hasNote && (paperCount === 0 || papersDone > 0)) {
+    outputRatio = 1;
+    outputSummary = `笔记 ${node.notes.length} 篇${paperCount ? ` · 论文 ${papersDone}/${paperCount}` : ''}`;
+  } else if (hasNote) {
+    outputRatio = 0.7;
+    outputSummary = `笔记 ${node.notes.length} 篇（论文 ${papersDone}/${paperCount}）`;
+  } else if (paperCount > 0 && papersDone > 0) {
+    outputRatio = Math.min(0.8, papersDone / paperCount);
+    outputSummary = `论文已读 ${papersDone}/${paperCount}（待写笔记）`;
+  }
+
+  const checklistScore = Math.round(checklistRatio * 35);
+  const quizScore = Math.round(quizRatio * 25);
+  const labScore = Math.round(labRatio * 25);
+  const outputScore = Math.round(outputRatio * 15);
+  const score = Math.min(100, checklistScore + quizScore + labScore + outputScore);
+
+  const missing = [];
+  if (checklistRatio < 0.8 && node.checklist.total > 0) {
+    missing.push(`知识清单完成 ${node.checklist.checked}/${node.checklist.total}`);
+  }
+  if (quizRatio < 0.6 && quizTotal > 0) {
+    missing.push(`闭卷自检题通过 ${quizDone}/${quizTotal}`);
+  }
+  if (labRatio < 1) missing.push(labSummary);
+  if (outputRatio < 0.5) missing.push('建议在 notes/ 沉淀 1 篇个人总结或勾选相关论文');
+
+  return {
+    score,
+    threshold: 75,
+    ready: score >= 75,
+    missing,
+    breakdown: {
+      checklist: { weight: 35, score: checklistScore, done: node.checklist.checked, total: node.checklist.total },
+      quiz: { weight: 25, score: quizScore, done: quizDone, total: quizTotal },
+      lab: { weight: 25, score: labScore, summary: labSummary, verified: labRatio >= 1 },
+      output: { weight: 15, score: outputScore, summary: outputSummary },
+    },
+  };
+}
+
 function applyStaticOverridesToWorkspace(baseWs) {
   const ws = structuredClone(baseWs);
-  const { statuses, checkboxes } = readStaticOverrides();
+  const { statuses, checkboxes, quizPassed, labVerified } = readStaticOverrides();
+
+  const globalById = new Map();
+  const allNodes = [];
+  const stageShortMap = new Map(ws.stages.map((s) => [s.id, s.shortLabel]));
 
   for (const stage of ws.stages) {
-    const byId = new Map(stage.nodes.map((n) => [n.id, n]));
     for (const node of stage.nodes) {
       const key = `${stage.id}/${node.id}`;
       if (statuses[key]) node.rawStatus = statuses[key];
@@ -63,49 +138,51 @@ function applyStaticOverridesToWorkspace(baseWs) {
       const boxMap = checkboxes[node.indexPath];
       if (boxMap) {
         let delta = 0;
-        for (const v of Object.values(boxMap)) {
-          delta += v ? 1 : 0;
-        }
+        for (const v of Object.values(boxMap)) delta += v ? 1 : 0;
         node.checklist.checked = Math.min(node.checklist.total, delta);
       }
-    }
 
-    // Recompute locked/unlocked in topological order
-    const inDeg = new Map();
-    const children = new Map();
-    for (const n of stage.nodes) {
-      inDeg.set(n.id, n.prereqs.filter((p) => byId.has(p)).length);
-      children.set(n.id, []);
-    }
-    for (const n of stage.nodes) {
-      for (const p of n.prereqs) if (byId.has(p)) children.get(p).push(n.id);
-    }
-    const queue = stage.nodes.filter((n) => inDeg.get(n.id) === 0).map((n) => n.id);
-    const topo = [];
-    while (queue.length) {
-      const curr = queue.shift();
-      topo.push(curr);
-      for (const ch of children.get(curr) || []) {
-        const rem = inDeg.get(ch) - 1;
-        inDeg.set(ch, rem);
-        if (rem === 0) queue.push(ch);
+      if (Array.isArray(quizPassed[key])) {
+        node.quizPassed = [...new Set(quizPassed[key].map(Number).filter((x) => Number.isInteger(x) && x >= 0))];
       }
-    }
-    for (const id of topo) {
-      const n = byId.get(id);
-      const ready = n.prereqs.every((p) => !byId.has(p) || byId.get(p).computedStatus === 'mastered');
-      if (!ready) n.computedStatus = 'locked';
-      else if (n.rawStatus === 'todo') n.computedStatus = 'unlocked';
-      else n.computedStatus = n.rawStatus;
-    }
+      if (key in labVerified) {
+        node.labManualVerified = Boolean(labVerified[key]);
+      }
 
-    stage.summary.checklistDone = stage.nodes.reduce((s, n) => s + n.checklist.checked, 0);
-    stage.summary.counts = {
-      mastered: stage.nodes.filter((n) => n.computedStatus === 'mastered').length,
-      learning: stage.nodes.filter((n) => n.computedStatus === 'learning').length,
-      unlocked: stage.nodes.filter((n) => n.computedStatus === 'unlocked').length,
-      locked: stage.nodes.filter((n) => n.computedStatus === 'locked').length,
-    };
+      globalById.set(node.id, node);
+      allNodes.push(node);
+    }
+  }
+
+  // Global cross-stage Kahn topological sort
+  const inDeg = new Map();
+  const children = new Map();
+  for (const n of allNodes) {
+    const deps = (n.allPrereqs || [...(n.prereqs || []), ...(n.crossPrereqs || [])]).filter((p) => globalById.has(p));
+    n.allPrereqs = [...new Set(deps)];
+    inDeg.set(n.id, n.allPrereqs.length);
+    children.set(n.id, []);
+  }
+  for (const n of allNodes) {
+    for (const p of n.allPrereqs) children.get(p).push(n.id);
+  }
+  const queue = allNodes.filter((n) => inDeg.get(n.id) === 0).map((n) => n.id);
+  const topo = [];
+  while (queue.length) {
+    const curr = queue.shift();
+    topo.push(curr);
+    for (const ch of children.get(curr) || []) {
+      const rem = inDeg.get(ch) - 1;
+      inDeg.set(ch, rem);
+      if (rem === 0) queue.push(ch);
+    }
+  }
+  for (const id of topo) {
+    const n = globalById.get(id);
+    const ready = n.allPrereqs.every((p) => globalById.get(p).computedStatus === 'mastered');
+    if (!ready) n.computedStatus = 'locked';
+    else if (n.rawStatus === 'todo') n.computedStatus = 'unlocked';
+    else n.computedStatus = n.rawStatus;
   }
 
   const paperMap = checkboxes['papers/README.md'];
@@ -130,7 +207,35 @@ function applyStaticOverridesToWorkspace(baseWs) {
     ws.papers.checklist.checked = Object.values(paperMap).filter(Boolean).length;
   }
 
+  for (const stage of ws.stages) {
+    for (const n of stage.nodes) {
+      n.unmetCrossPrereqs = (n.crossPrereqs || [])
+        .map((cp) => globalById.get(cp))
+        .filter((p) => p && p.computedStatus !== 'mastered')
+        .map((p) => ({
+          id: p.id,
+          stageId: p.stageId,
+          stageShortLabel: stageShortMap.get(p.stageId) || p.stageId,
+          title: p.title,
+          computedStatus: p.computedStatus,
+        }));
+      n.mastery = computeClientMastery(n);
+    }
+    stage.summary.checklistDone = stage.nodes.reduce((s, n) => s + n.checklist.checked, 0);
+    stage.summary.counts = {
+      mastered: stage.nodes.filter((n) => n.computedStatus === 'mastered').length,
+      learning: stage.nodes.filter((n) => n.computedStatus === 'learning').length,
+      unlocked: stage.nodes.filter((n) => n.computedStatus === 'unlocked').length,
+      locked: stage.nodes.filter((n) => n.computedStatus === 'locked').length,
+    };
+    stage.summary.labsVerified = stage.nodes.filter((n) => n.mastery?.breakdown?.lab?.verified).length;
+    stage.summary.avgMastery = stage.nodes.length
+      ? Math.round(stage.nodes.reduce((s, n) => s + (n.mastery?.score || 0), 0) / stage.nodes.length)
+      : 0;
+  }
+
   ws.totals = {
+    ...ws.totals,
     nodes: ws.stages.reduce((s, st) => s + st.summary.totalNodes, 0),
     mastered: ws.stages.reduce((s, st) => s + st.summary.counts.mastered, 0),
     learning: ws.stages.reduce((s, st) => s + st.summary.counts.learning, 0),
@@ -138,10 +243,14 @@ function applyStaticOverridesToWorkspace(baseWs) {
     locked: ws.stages.reduce((s, st) => s + st.summary.counts.locked, 0),
     notes: ws.stages.reduce((s, st) => s + st.summary.totalNotes, 0),
     labs: ws.stages.reduce((s, st) => s + st.summary.totalLabs, 0),
+    labsVerified: ws.stages.reduce((s, st) => s + (st.summary.labsVerified || 0), 0),
     checklistTotal: ws.stages.reduce((s, st) => s + st.summary.checklistTotal, 0),
     checklistDone: ws.stages.reduce((s, st) => s + st.summary.checklistDone, 0),
     fusedResources: ws.fusion?.resources?.length || 0,
     fusedPapers: ws.fusion?.papers?.length || 0,
+    avgMastery: allNodes.length
+      ? Math.round(allNodes.reduce((s, n) => s + (n.mastery?.score || 0), 0) / allNodes.length)
+      : 0,
   };
 
   return ws;
@@ -284,6 +393,11 @@ function renderSidebar() {
 
   $('#badge-papers').textContent = `${ws.papers.checklist.checked}/${ws.papers.checklist.total}`;
   $('#badge-inbox').textContent = String(ws.inbox.notes.length);
+  const badgeEdges = $('#badge-edges');
+  if (badgeEdges) badgeEdges.textContent = `${totals.totalEdges || 85} 边`;
+
+  const globalDagBtn = $('#nav-global-dag');
+  if (globalDagBtn) globalDagBtn.classList.toggle('is-active', state.view === 'global-dag');
 
   $$('#utility-nav .nav-item').forEach((btn) => {
     btn.classList.toggle('is-active', btn.dataset.view === state.view);
@@ -432,7 +546,9 @@ async function navigateToUtility(view, filePath = null, mode = 'read') {
   pushHash(`#view=${encodeURIComponent(normalizedView)}`);
   renderSidebar();
 
-  if (normalizedView === 'overview') {
+  if (normalizedView === 'global-dag') {
+    renderGlobalDagView();
+  } else if (normalizedView === 'overview') {
     await renderOverviewView(state.overviewTab);
   } else if (normalizedView === 'library') {
     await renderLibraryView(filePath || state.libraryTab || 'matrix');
@@ -440,6 +556,256 @@ async function navigateToUtility(view, filePath = null, mode = 'read') {
     const first = filePath || state.workspace.inbox.notes[0]?.path || 'inbox/README.md';
     await renderInboxView(first);
   }
+}
+
+function getGlobalNodeMap() {
+  const map = new Map();
+  for (const st of state.workspace?.stages || []) {
+    for (const n of st.nodes) {
+      map.set(n.id, { ...n, stageShortLabel: st.shortLabel, stageTitle: st.title, track: st.track });
+    }
+  }
+  return map;
+}
+
+/* View G: Global Dual-Track Cross-Stage DAG View */
+function renderGlobalDagView() {
+  const ws = state.workspace;
+  if (!ws) return;
+  const globalMap = getGlobalNodeMap();
+  const allNodes = [...globalMap.values()];
+  const f = state.globalTrackFilter;
+
+  const matchesGlobalFilter = (n) => {
+    if (f === 'all') return true;
+    if (f === 'agent') return n.track === 'foundation' || n.track === 'agent' || n.track === 'convergence';
+    if (f === 'ai') return n.track === 'foundation' || n.track === 'ai' || n.track === 'convergence';
+    if (f === 'active') return n.computedStatus === 'learning' || n.computedStatus === 'unlocked';
+    if (f === 'widget') return Boolean(n.widget);
+    return true;
+  };
+
+  // Daily recommended tasks: learning first, then unlocked (prioritizing balanced tracks)
+  const recommended = [
+    ...allNodes.filter((n) => n.computedStatus === 'learning'),
+    ...allNodes.filter((n) => n.computedStatus === 'unlocked'),
+  ].slice(0, 4);
+
+  const stageById = new Map(ws.stages.map((s) => [s.id, s]));
+
+  const renderMiniStageBlock = (stageId) => {
+    const st = stageById.get(stageId);
+    if (!st) return '';
+    const nodes = st.nodes.filter(matchesGlobalFilter);
+    return `
+      <div class="gdag-stage-box" data-gdag-stage="${st.id}">
+        <div class="gdag-stage-box__head">
+          <div>
+            <span class="gdag-stage-code">${escapeHtml(st.shortLabel)}</span>
+            <strong>${escapeHtml(st.title)}</strong>
+          </div>
+          <button type="button" class="text-btn" data-jump-stage="${st.id}">进入阶段详图 →</button>
+        </div>
+        <div class="gdag-node-grid">
+          ${
+            nodes.length
+              ? nodes
+                  .map((n) => {
+                    const crossCount = (n.crossPrereqs || []).length;
+                    const unmetCount = (n.unmetCrossPrereqs || []).length;
+                    const mScore = n.mastery?.score || 0;
+                    return `
+                      <button
+                        type="button"
+                        class="gdag-card"
+                        data-gdag-node="${n.id}"
+                        data-stage-id="${st.id}"
+                        data-status="${n.computedStatus}"
+                      >
+                        <div class="gdag-card__top">
+                          <span class="gdag-card__idx">${escapeHtml(n.indexLabel)}</span>
+                          <span class="gdag-badges">
+                            ${n.widget ? '<span class="mini-pill mini-pill--accent" title="内置交互式模拟器">⚡交互</span>' : ''}
+                            ${n.labStatus && n.labStatus.passed === n.labStatus.total && n.labStatus.total > 0 ? '<span class="mini-pill mini-pill--ok">✓Lab</span>' : n.labs.length ? '<span class="mini-pill">Lab</span>' : ''}
+                            <i class="status-dot status-dot--${n.computedStatus}" title="${STATUS_TEXT[n.computedStatus]}"></i>
+                          </span>
+                        </div>
+                        <div class="gdag-card__title">${escapeHtml(n.title)}</div>
+                        <div class="gdag-card__meta">
+                          <span>L1 ${n.estTime?.l1Min || 20}m</span>
+                          <span>掌握 ${mScore}%</span>
+                          ${crossCount ? `<span class="${unmetCount ? 'is-unmet' : 'is-ready'}">跨前置 ${crossCount - unmetCount}/${crossCount}</span>` : ''}
+                        </div>
+                      </button>`;
+                  })
+                  .join('')
+              : '<div class="gdag-empty">当前筛选无匹配节点</div>'
+          }
+        </div>
+      </div>`;
+  };
+
+  const workspace = $('#workspace');
+  workspace.innerHTML = `
+    <div class="page-container page-container--wide">
+      <header class="stage-head">
+        <div>
+          <div class="stage-kicker">GLOBAL CROSS-STAGE DAG · ${ws.totals.nodes} 节点 · ${ws.totals.totalEdges || 85} 条依赖边（含 ${ws.totals.crossStageEdges || 44} 条跨阶段边）</div>
+          <h1 class="stage-title">AI Infra × Agent Infra 全局双轨学习地图</h1>
+          <p class="stage-sub">共同基础层按需分流，Agent Infra 与 AI Infra 两条主干并行推进、互不阻塞，最终在跨方向融合层汇合。</p>
+        </div>
+        <div class="stage-actions">
+          <div class="segmented" id="gdag-filter-group">
+            <button type="button" data-gfilter="all" class="${f === 'all' ? 'is-active' : ''}">全量双轨</button>
+            <button type="button" data-gfilter="agent" class="${f === 'agent' ? 'is-active' : ''}">Agent 专精</button>
+            <button type="button" data-gfilter="ai" class="${f === 'ai' ? 'is-active' : ''}">AI Infra 专精</button>
+            <button type="button" data-gfilter="active" class="${f === 'active' ? 'is-active' : ''}">当前可学</button>
+            <button type="button" data-gfilter="widget" class="${f === 'widget' ? 'is-active' : ''}">⚡ 交互实验 (${ws.totals.widgets || 7})</button>
+          </div>
+        </div>
+      </header>
+
+      ${
+        recommended.length
+          ? `<section class="daily-strip">
+              <div class="daily-strip__head">
+                <strong>今日推荐学习队列</strong>
+                <span>基于全局跨阶段 DAG 自动筛选当前已解锁节点 · 先用 L1 模式 20 分钟建立直觉，再切 L2 动手跑 Lab</span>
+              </div>
+              <div class="daily-strip__cards">
+                ${recommended
+                  .map(
+                    (n) => `
+                  <button type="button" class="daily-card" data-jump-global-node="${n.stageId}/${n.id}">
+                    <div class="daily-card__top">
+                      <span class="status-pill status-pill--${n.computedStatus}">
+                        <i class="status-dot status-dot--${n.computedStatus}"></i>${STATUS_TEXT[n.computedStatus]}
+                      </span>
+                      <span class="daily-card__time">L1 ~${n.estTime?.l1Min || 20}m · L2 ~${Math.round((n.estTime?.l2Min || 90) / 60 * 10) / 10}h</span>
+                    </div>
+                    <div class="daily-card__title">${escapeHtml(n.title)}</div>
+                    <div class="daily-card__sub">${escapeHtml(n.stageShortLabel)} · ${escapeHtml(n.deliverable)}</div>
+                  </button>`
+                  )
+                  .join('')}
+              </div>
+            </section>`
+          : ''
+      }
+
+      <div class="gdag-inspector" id="gdag-inspector">
+        悬停下方任意知识节点，实时高亮其<strong>跨阶段上游前置链</strong>与<strong>下游解锁节点</strong>；点击卡片直接进入节点学习台。
+      </div>
+
+      <section class="gdag-board" id="gdag-board">
+        <div class="gdag-band">
+          <div class="gdag-band__label">Layer 0 · 共同基础层（按需选支线，不必一次啃完）</div>
+          ${renderMiniStageBlock('00-foundations')}
+        </div>
+
+        <div class="gdag-tracks-split">
+          <div class="gdag-track gdag-track--agent">
+            <div class="gdag-band__label">Track A · Agent Infra 轨道（可与 AI Infra 轨交替并行）</div>
+            ${renderMiniStageBlock('01-agent-infra-basics')}
+            <div class="gdag-flow-arrow">↓ 运行时持久化 · 沙箱隔离 · 可观测与回归评测 ↓</div>
+            ${renderMiniStageBlock('02-agent-infra-advanced')}
+          </div>
+
+          <div class="gdag-track gdag-track--ai">
+            <div class="gdag-band__label">Track B · AI Infra 轨道（学完阶段 0 右支即可直接启动）</div>
+            ${renderMiniStageBlock('03-ai-infra-basics')}
+            <div class="gdag-flow-arrow">↓ 算子手写优化 · 分布式并行 · 量化投机与深度剖析 ↓</div>
+            ${renderMiniStageBlock('04-ai-infra-advanced')}
+          </div>
+        </div>
+
+        <div class="gdag-flow-arrow">↘ 双轨知识汇合：Agentic Serving · 受限解码 · Agentic RL · 简历级融合项目 ↙</div>
+
+        <div class="gdag-band">
+          <div class="gdag-band__label">Layer 3 · 跨方向融合与实习冲刺层</div>
+          ${renderMiniStageBlock('05-capstone-and-internship')}
+        </div>
+      </section>
+    </div>
+  `;
+
+  $$('#gdag-filter-group button', workspace).forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.globalTrackFilter = btn.dataset.gfilter;
+      renderGlobalDagView();
+    });
+  });
+
+  $$('[data-jump-stage]', workspace).forEach((btn) => {
+    btn.addEventListener('click', () => navigateToStage(btn.dataset.jumpStage));
+  });
+
+  $$('[data-jump-global-node]', workspace).forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const [stId, ndId] = btn.dataset.jumpGlobalNode.split('/');
+      navigateToNode(stId, ndId);
+    });
+  });
+
+  const cards = $$('[data-gdag-node]', workspace);
+  const inspector = $('#gdag-inspector', workspace);
+
+  const highlightNode = (activeId) => {
+    if (!activeId) {
+      cards.forEach((c) => c.removeAttribute('data-gdim'));
+      inspector.innerHTML =
+        '悬停下方任意知识节点，实时高亮其<strong>跨阶段上游前置链</strong>与<strong>下游解锁节点</strong>；点击卡片直接进入节点学习台。';
+      return;
+    }
+    const cur = globalMap.get(activeId);
+    if (!cur) return;
+
+    const ancestors = new Set();
+    const stack = [...(cur.allPrereqs || [])];
+    while (stack.length) {
+      const pid = stack.pop();
+      if (!ancestors.has(pid) && globalMap.has(pid)) {
+        ancestors.add(pid);
+        for (const gp of globalMap.get(pid).allPrereqs || []) stack.push(gp);
+      }
+    }
+    const directDeps = new Set(cur.allDependents || []);
+
+    cards.forEach((c) => {
+      const id = c.dataset.gdagNode;
+      if (id === activeId) c.dataset.gdim = 'self';
+      else if (ancestors.has(id)) c.dataset.gdim = 'ancestor';
+      else if (directDeps.has(id)) c.dataset.gdim = 'dependent';
+      else c.dataset.gdim = 'muted';
+    });
+
+    const preText = (cur.allPrereqs || [])
+      .map((id) => {
+        const p = globalMap.get(id);
+        return p ? `${p.stageShortLabel}·${p.title}` : id;
+      })
+      .join(' + ');
+    const depText = (cur.allDependents || [])
+      .map((id) => {
+        const d = globalMap.get(id);
+        return d ? `${d.stageShortLabel}·${d.title}` : id;
+      })
+      .join('、');
+
+    inspector.innerHTML = `
+      <strong>${escapeHtml(cur.stageShortLabel)} · ${escapeHtml(cur.title)}</strong>
+      <span class="gdag-insp-sep">|</span>
+      <span>直接前置：<em>${escapeHtml(preText || '无（起点节点）')}</em></span>
+      <span class="gdag-insp-sep">|</span>
+      <span>直接解锁：<em>${escapeHtml(depText || '收官节点')}</em></span>
+    `;
+  };
+
+  cards.forEach((card) => {
+    card.addEventListener('mouseenter', () => highlightNode(card.dataset.gdagNode));
+    card.addEventListener('mouseleave', () => highlightNode(null));
+    card.addEventListener('click', () => navigateToNode(card.dataset.stageId, card.dataset.gdagNode));
+  });
 }
 
 async function openWorkspaceFile(relPath, mode = 'read') {
@@ -850,17 +1216,22 @@ function renderStageView() {
                               <button type="button" class="dag-card" data-jump-node="${n.id}">
                                 <div class="dag-card__top">
                                   <span class="dag-card__idx">${escapeHtml(n.indexLabel)}</span>
-                                  <span class="status-pill status-pill--${n.computedStatus}">
-                                    <i class="status-dot status-dot--${n.computedStatus}"></i>
-                                    ${STATUS_TEXT[n.computedStatus]}
+                                  <span style="display:flex;align-items:center;gap:5px">
+                                    ${n.widget ? '<span class="mini-pill mini-pill--accent" title="内置交互式模拟器">⚡交互</span>' : ''}
+                                    ${n.labStatus && n.labStatus.passed === n.labStatus.total && n.labStatus.total > 0 ? '<span class="mini-pill mini-pill--ok">✓Lab</span>' : n.labs.length ? '<span class="mini-pill">Lab</span>' : ''}
+                                    <span class="status-pill status-pill--${n.computedStatus}">
+                                      <i class="status-dot status-dot--${n.computedStatus}"></i>
+                                      ${STATUS_TEXT[n.computedStatus]}
+                                    </span>
                                   </span>
                                 </div>
                                 <div class="dag-card__title" title="${escapeHtml(n.title)}">${escapeHtml(n.title)}</div>
                                 <div class="dag-card__en" title="${escapeHtml(n.titleEn)}">${escapeHtml(n.titleEn)}</div>
                                 <div class="dag-card__foot">
                                   <span class="dag-card__metrics">
-                                    <span>清单 ${n.checklist.checked}/${n.checklist.total}</span>
-                                    ${nf.resourceCount ? `<span>· ${nf.resourceCount} 源</span>` : ''}
+                                    <span>掌握 ${n.mastery?.score || 0}%</span>
+                                    <span>· 清单 ${n.checklist.checked}/${n.checklist.total}</span>
+                                    ${(n.crossPrereqs || []).length ? `<span>· 跨前置 ${(n.crossPrereqs.length - (n.unmetCrossPrereqs || []).length)}/${n.crossPrereqs.length}</span>` : ''}
                                     ${nf.paperCount ? `<span>· ${nf.paperCount} 论文</span>` : ''}
                                   </span>
                                   <span>进入 →</span>
@@ -946,13 +1317,15 @@ function renderNodeWorkspace() {
   const file = state.activeFile;
   if (!stage || !node || !file) return;
 
-  const nodesById = new Map(stage.nodes.map((n) => [n.id, n]));
-  const prereqs = node.prereqs.map((id) => nodesById.get(id)).filter(Boolean);
-  const dependents = node.dependents.map((id) => nodesById.get(id)).filter(Boolean);
+  const globalMap = getGlobalNodeMap();
+  const allPrereqs = (node.allPrereqs || node.prereqs || []).map((id) => globalMap.get(id)).filter(Boolean);
+  const allDependents = (node.allDependents || node.dependents || []).map((id) => globalMap.get(id)).filter(Boolean);
   const nodeResources = getFusionResourcesByIds(node.fusion?.resourceIds || []);
   const nodePapers = getFusionPapersByIndices(node.fusion?.paperIndices || []);
   const papersDone = nodePapers.filter((p) => p.checked).length;
   const isIndex = file.path === node.indexPath;
+  const mastery = node.mastery || computeClientMastery(node);
+  const est = node.estTime || { l1Min: 20, l2Min: 90, l3Min: 45 };
   const containerClass =
     state.editorMode === 'split' ? 'page-container page-container--split' : 'page-container page-container--reading';
 
@@ -961,7 +1334,9 @@ function renderNodeWorkspace() {
     <div class="${containerClass}">
       <div class="node-topbar">
         <div class="breadcrumbs">
-          <button type="button" id="back-to-stage">← ${escapeHtml(stage.shortLabel)} · ${escapeHtml(stage.title)}</button>
+          <button type="button" id="back-to-global">◈ 全局双轨图</button>
+          <span>/</span>
+          <button type="button" id="back-to-stage">${escapeHtml(stage.shortLabel)} · ${escapeHtml(stage.title)}</button>
           <span>/</span>
           <span>${escapeHtml(node.indexLabel)} · ${escapeHtml(node.stage)}</span>
         </div>
@@ -975,7 +1350,10 @@ function renderNodeWorkspace() {
         <div class="node-hero__top">
           <div>
             <h1 class="node-hero__title">${escapeHtml(node.title)}</h1>
-            <div class="node-hero__en">${escapeHtml(node.titleEn)} · ${escapeHtml(node.stageId)}/${escapeHtml(node.id)}</div>
+            <div class="node-hero__en">
+              ${escapeHtml(node.titleEn)} · ${escapeHtml(node.stageId)}/${escapeHtml(node.id)}
+              · 预计用时：L1 ~${est.l1Min}m / L2 ~${Math.round((est.l2Min / 60) * 10) / 10}h / L3 ~${est.l3Min}m
+            </div>
           </div>
           <div class="status-switcher" aria-label="切换学习状态">
             <button type="button" data-set-status="todo" class="${node.rawStatus === 'todo' ? 'is-active' : ''}">
@@ -994,8 +1372,43 @@ function renderNodeWorkspace() {
             <span class="deliverable-box__tag">验收目标 Deliverable</span>
             <span>${escapeHtml(node.deliverable)}</span>
           </div>
-          <span class="checklist-pill">知识清单 ${node.checklist.checked}/${node.checklist.total}</span>
+          <span class="checklist-pill" id="hero-mastery-pill">掌握度 ${mastery.score}% · 清单 ${node.checklist.checked}/${node.checklist.total}</span>
         </div>
+
+        <div class="mastery-strip">
+          <div class="mastery-strip__bar-wrap">
+            <div class="mastery-strip__head">
+              <span>量化掌握度证据追踪（推荐验收线 ≥ ${mastery.threshold}%）</span>
+              <strong style="color:${mastery.ready ? 'var(--mastered)' : 'var(--learning)'}">${mastery.score}% ${mastery.ready ? '· 已达标' : '· 进行中'}</strong>
+            </div>
+            <div class="prog-bar"><div class="prog-bar__fill ${mastery.ready ? 'prog-bar__fill--ok' : ''}" style="width:${mastery.score}%"></div></div>
+          </div>
+          <div class="mastery-pills">
+            <span class="m-pill">清单 ${mastery.breakdown.checklist.done}/${mastery.breakdown.checklist.total} (${mastery.breakdown.checklist.score}/35)</span>
+            <span class="m-pill">自检 ${mastery.breakdown.quiz.done}/${mastery.breakdown.quiz.total} (${mastery.breakdown.quiz.score}/25)</span>
+            <span class="m-pill ${mastery.breakdown.lab.verified ? 'm-pill--ok' : ''}">Lab (${mastery.breakdown.lab.score}/25)</span>
+            <span class="m-pill">笔记/论文 (${mastery.breakdown.output.score}/15)</span>
+          </div>
+        </div>
+
+        ${
+          (node.unmetCrossPrereqs || []).length
+            ? `<div class="cross-prereq-banner">
+                <span>⚡ 跨阶段建议前置尚未点亮 mastered：</span>
+                <div class="cross-prereq-chips">
+                  ${node.unmetCrossPrereqs
+                    .map(
+                      (cp) =>
+                        `<button type="button" class="quick-chip quick-chip--sm" data-jump-cross="${escapeHtml(cp.stageId)}/${escapeHtml(cp.id)}">
+                          <i class="status-dot status-dot--${cp.computedStatus}"></i>
+                          <span>${escapeHtml(cp.stageShortLabel)} · ${escapeHtml(cp.title)}</span>
+                        </button>`
+                    )
+                    .join('')}
+                </div>
+              </div>`
+            : ''
+        }
       </header>
 
       ${
@@ -1126,58 +1539,111 @@ function renderNodeWorkspace() {
         </div>
       </div>
 
+      ${
+        isIndex && state.editorMode === 'read'
+          ? `<div class="tier-bar" id="tier-bar">
+              <div class="tier-bar__left">
+                <span class="tier-bar__label">阅读深度分层：</span>
+                <div class="segmented" id="reading-tier-group">
+                  <button type="button" data-reading-tier="L1" class="${state.readingTier === 'L1' ? 'is-active' : ''}">
+                    L1 概念入门 (~${est.l1Min}m)
+                  </button>
+                  <button type="button" data-reading-tier="L2" class="${state.readingTier === 'L2' ? 'is-active' : ''}">
+                    L2 工程实战 (~${Math.round((est.l2Min / 60) * 10) / 10}h)
+                  </button>
+                  <button type="button" data-reading-tier="L3" class="${state.readingTier === 'L3' ? 'is-active' : ''}">
+                    L3 完整源码与研究
+                  </button>
+                </div>
+              </div>
+              <div class="tier-bar__jumps">
+                ${[
+                  ['1', '§1 痛点'],
+                  ['2', '§2 原理'],
+                  ['3', '§3 代码'],
+                  ['4', '§4 融通'],
+                  ['5', '§5 清单'],
+                  ['6', '§6 Lab'],
+                  ['7', '§7 自检'],
+                ]
+                  .map(([n, lbl]) => `<button type="button" class="tier-jump-btn" data-jump-sec="${n}">${lbl}</button>`)
+                  .join('')}
+              </div>
+            </div>`
+          : ''
+      }
+
       ${renderDocumentBody(file, { hideH1: isIndex })}
 
       <section class="rel-grid">
         <div>
-          <h3 class="rel-col__title">← 前置依赖</h3>
+          <h3 class="rel-col__title">← 前置依赖（阶段内 + 跨阶段）</h3>
           ${
-            prereqs.length
-              ? `<div class="rel-list">${prereqs
-                  .map(
-                    (p) => `
-                <button type="button" class="rel-card" data-jump-rel="${p.id}">
+            allPrereqs.length
+              ? `<div class="rel-list">${allPrereqs
+                  .map((p) => {
+                    const isCross = p.stageId !== stage.id;
+                    return `
+                <button type="button" class="rel-card ${isCross ? 'rel-card--cross' : ''}" data-jump-rel="${escapeHtml(p.stageId)}/${escapeHtml(p.id)}">
                   <div>
-                    <div style="font-size:11.5px;color:var(--ink-muted);font-family:var(--mono)">${p.indexLabel} · ${escapeHtml(p.stage)}</div>
+                    <div style="font-size:11.5px;color:var(--ink-muted);font-family:var(--mono)">
+                      ${isCross ? `<span class="mini-pill mini-pill--accent" style="margin-right:4px">跨阶段 · ${escapeHtml(p.stageShortLabel)}</span>` : `${p.indexLabel} · `}${escapeHtml(p.stage)}
+                    </div>
                     <div style="font-weight:600">${escapeHtml(p.title)}</div>
                   </div>
                   <span class="status-pill status-pill--${p.computedStatus}">
                     <i class="status-dot status-dot--${p.computedStatus}"></i>${STATUS_TEXT[p.computedStatus]}
                   </span>
-                </button>`
-                  )
+                </button>`;
+                  })
                   .join('')}</div>`
-              : `<div class="rel-empty">本阶段起点节点 · 无阶段内硬前置</div>`
+              : `<div class="rel-empty">全局起点节点 · 无前置依赖，可立即开始</div>`
           }
         </div>
         <div>
-          <h3 class="rel-col__title">后续解锁 →</h3>
+          <h3 class="rel-col__title">后续解锁（阶段内 + 跨阶段） →</h3>
           ${
-            dependents.length
-              ? `<div class="rel-list">${dependents
-                  .map(
-                    (d) => `
-                <button type="button" class="rel-card" data-jump-rel="${d.id}">
+            allDependents.length
+              ? `<div class="rel-list">${allDependents
+                  .map((d) => {
+                    const isCross = d.stageId !== stage.id;
+                    return `
+                <button type="button" class="rel-card ${isCross ? 'rel-card--cross' : ''}" data-jump-rel="${escapeHtml(d.stageId)}/${escapeHtml(d.id)}">
                   <div>
-                    <div style="font-size:11.5px;color:var(--ink-muted);font-family:var(--mono)">${d.indexLabel} · ${escapeHtml(d.stage)}</div>
+                    <div style="font-size:11.5px;color:var(--ink-muted);font-family:var(--mono)">
+                      ${isCross ? `<span class="mini-pill mini-pill--accent" style="margin-right:4px">跨阶段 · ${escapeHtml(d.stageShortLabel)}</span>` : `${d.indexLabel} · `}${escapeHtml(d.stage)}
+                    </div>
                     <div style="font-weight:600">${escapeHtml(d.title)}</div>
                   </div>
                   <span class="status-pill status-pill--${d.computedStatus}">
                     <i class="status-dot status-dot--${d.computedStatus}"></i>${STATUS_TEXT[d.computedStatus]}
                   </span>
-                </button>`
-                  )
+                </button>`;
+                  })
                   .join('')}</div>`
-              : `<div class="rel-empty">本阶段收官节点 · 通关后可进入下一阶段或蒸馏到展示站</div>`
+              : `<div class="rel-empty">路线收官节点 · 通关后可蒸馏发布到展示站</div>`
           }
         </div>
       </section>
     </div>
   `;
 
+  $('#back-to-global', workspace)?.addEventListener('click', () => {
+    if (!confirmLeaveDirty()) return;
+    navigateToUtility('global-dag');
+  });
+
   $('#back-to-stage', workspace)?.addEventListener('click', () => {
     if (!confirmLeaveDirty()) return;
     navigateToStage(stage.id);
+  });
+
+  $$('[data-jump-cross]', workspace).forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (!confirmLeaveDirty()) return;
+      const [stId, ndId] = btn.dataset.jumpCross.split('/');
+      navigateToNode(stId, ndId);
+    });
   });
 
   $$('[data-set-status]', workspace).forEach((btn) => {
@@ -1206,7 +1672,8 @@ function renderNodeWorkspace() {
   $$('[data-jump-rel]', workspace).forEach((btn) => {
     btn.addEventListener('click', () => {
       if (!confirmLeaveDirty()) return;
-      navigateToNode(stage.id, btn.dataset.jumpRel);
+      const [stId, ndId] = btn.dataset.jumpRel.split('/');
+      navigateToNode(stId, ndId);
     });
   });
 
@@ -1220,6 +1687,8 @@ function renderNodeWorkspace() {
       await loadAndRenderNodeFile(node.indexPath);
       return;
     }
+    const sec4 = $('section.lecture-sec[data-sec="4"]', workspace);
+    if (sec4) sec4.classList.remove('is-tier-folded');
     const target = $('#sec-4', workspace);
     if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
@@ -1245,13 +1714,257 @@ function renderNodeWorkspace() {
 
   bindDocumentInteractions(workspace, file, () => renderNodeWorkspace());
 
+  if (isIndex && state.editorMode === 'read') {
+    const proseEl = $('#rendered-prose', workspace);
+    if (proseEl) {
+      enhanceLectureProse(proseEl, stage, node);
+    }
+
+    $$('#reading-tier-group button', workspace).forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.readingTier = btn.dataset.readingTier;
+        localStorage.setItem(READING_TIER_KEY, state.readingTier);
+        $$('#reading-tier-group button', workspace).forEach((b) =>
+          b.classList.toggle('is-active', b.dataset.readingTier === state.readingTier)
+        );
+        const p = $('#rendered-prose', workspace);
+        if (p) applyReadingTierToProse(p, state.readingTier);
+      });
+    });
+
+    $$('[data-jump-sec]', workspace).forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const secNum = btn.dataset.jumpSec;
+        const secEl = $(`section.lecture-sec[data-sec="${secNum}"]`, workspace);
+        if (secEl) {
+          secEl.classList.remove('is-tier-folded');
+          secEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      });
+    });
+  }
+
   if (state.pendingScrollAnchor) {
     const anchor = state.pendingScrollAnchor;
     state.pendingScrollAnchor = null;
     requestAnimationFrame(() => {
       const el = $(`#${anchor}`, workspace);
-      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      if (el) {
+        el.closest('section.lecture-sec')?.classList.remove('is-tier-folded');
+        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
     });
+  }
+}
+
+function applyReadingTierToProse(proseEl, tier) {
+  const rank = { L1: 1, L2: 2, L3: 3 };
+  const activeRank = rank[tier] || 2;
+  $$('section.lecture-sec', proseEl).forEach((sec) => {
+    const secTier = sec.dataset.tier || 'L2';
+    const shouldShow = secTier === 'verify' || (rank[secTier] || 2) <= activeRank;
+    sec.classList.toggle('is-tier-folded', !shouldShow);
+  });
+}
+
+function enhanceLectureProse(proseEl, stage, node) {
+  // 1. Add click-to-expand bars for collapsible L2/L3 sections
+  $$('section.lecture-sec', proseEl).forEach((sec) => {
+    const secTier = sec.dataset.tier || 'L2';
+    if (secTier === 'L1' || secTier === 'verify') return;
+    if (sec.querySelector('.tier-folded-bar')) return;
+
+    const bar = document.createElement('div');
+    bar.className = 'tier-folded-bar';
+    bar.innerHTML = `
+      <div class="tier-folded-bar__left">
+        <span class="mini-pill mini-pill--accent">${escapeHtml(sec.dataset.tierBadge || secTier)}</span>
+        <strong>${escapeHtml(sec.dataset.secTitle || '')}</strong>
+      </div>
+      <div class="tier-folded-bar__right">
+        <button type="button" class="btn btn--sm" data-expand-this-sec>展开本节</button>
+        <button type="button" class="btn btn--sm" data-switch-tier="${escapeHtml(secTier)}">切换至 ${escapeHtml(secTier)} 模式</button>
+      </div>
+    `;
+    sec.prepend(bar);
+
+    bar.querySelector('[data-expand-this-sec]')?.addEventListener('click', () => {
+      sec.classList.remove('is-tier-folded');
+    });
+    bar.querySelector('[data-switch-tier]')?.addEventListener('click', (e) => {
+      const nextTier = e.currentTarget.dataset.switchTier;
+      state.readingTier = nextTier;
+      localStorage.setItem(READING_TIER_KEY, nextTier);
+      $$('#reading-tier-group button').forEach((b) =>
+        b.classList.toggle('is-active', b.dataset.readingTier === nextTier)
+      );
+      applyReadingTierToProse(proseEl, nextTier);
+    });
+  });
+
+  applyReadingTierToProse(proseEl, state.readingTier);
+
+  // 2. Mount interactive teaching widget right after §1 (always visible in L1/L2/L3!)
+  if (node.widget) {
+    const sec1 = $('section.lecture-sec[data-sec="1"]', proseEl);
+    const slot = document.createElement('div');
+    slot.className = 'node-widget-slot';
+    if (sec1) sec1.insertAdjacentElement('afterend', slot);
+    else proseEl.prepend(slot);
+    mountNodeWidget(slot, node.widget, node.id);
+  }
+
+  // 3. Inject Lab runner status / verification bar at top of §6
+  const sec6 = $('section.lecture-sec[data-sec="6"]', proseEl);
+  if (sec6) {
+    const labBar = document.createElement('div');
+    labBar.className = 'lab-evidence-bar';
+    const hasAuto = node.labStatus && node.labStatus.total > 0;
+    const quickLabLinks = (node.labs || [])
+      .slice(0, 4)
+      .map(
+        (l) =>
+          `<button type="button" class="quick-chip quick-chip--sm" data-open-lab-file="${escapeHtml(l.path)}">${escapeHtml(l.name)}</button>`
+      )
+      .join('');
+    labBar.innerHTML = `
+      <div class="lab-evidence-bar__top">
+        <div>
+          <strong>实验验证状态（占掌握度 25%）：</strong>
+          ${
+            hasAuto
+              ? `<span style="color:var(--mastered);font-weight:600">✓ 自动化测试 ${node.labStatus.passed}/${node.labStatus.total} 通过（${escapeHtml(node.labStatus.hardware)}）</span>`
+              : node.labManualVerified
+                ? `<span style="color:var(--mastered);font-weight:600">✓ 已手动确认完成本节动手实验</span>`
+                : `<span>本地运行 <code>python scripts/run-labs.py --node ${escapeHtml(node.id)}</code> 可自动写入验收记录，或完成实验后手动勾选：</span>`
+          }
+        </div>
+        ${
+          hasAuto
+            ? ''
+            : `<label class="quiz-pass-toggle">
+                <input type="checkbox" id="chk-lab-manual" ${node.labManualVerified ? 'checked' : ''} />
+                <span>我已完成本节实验验证</span>
+              </label>`
+        }
+      </div>
+      ${quickLabLinks ? `<div class="lab-evidence-bar__files"><span>快捷打开实验模板：</span>${quickLabLinks}</div>` : ''}
+    `;
+    const h2 = sec6.querySelector('h2');
+    if (h2) h2.insertAdjacentElement('afterend', labBar);
+    else sec6.prepend(labBar);
+
+    labBar.querySelectorAll('[data-open-lab-file]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.editorMode = 'read';
+        loadAndRenderNodeFile(btn.dataset.openLabFile);
+      });
+    });
+
+    labBar.querySelector('#chk-lab-manual')?.addEventListener('change', async (e) => {
+      await toggleLabManualVerified(stage.id, node.id, e.target.checked);
+    });
+  }
+
+  // 4. Inject interactive self-check pass toggles inside §7 <details>
+  const passedSet = new Set((node.quizPassed || []).map(Number));
+  $$('section.lecture-sec[data-sec="7"] details[data-quiz-index]', proseEl).forEach((det) => {
+    const qIdx = Number(det.dataset.quizIndex);
+    const bar = document.createElement('div');
+    bar.className = 'quiz-pass-bar';
+    const checked = passedSet.has(qIdx);
+    bar.innerHTML = `
+      <label class="quiz-pass-toggle">
+        <input type="checkbox" data-quiz-pass-idx="${qIdx}" ${checked ? 'checked' : ''} />
+        <span>已独立闭卷口述 / 推导过关（计入掌握度 25%）</span>
+      </label>
+    `;
+    det.appendChild(bar);
+    bar.querySelector('input')?.addEventListener('change', async (e) => {
+      await toggleQuizPassed(stage.id, node.id, qIdx, e.target.checked);
+    });
+  });
+}
+
+async function toggleQuizPassed(stageId, nodeId, quizIndex, passed) {
+  const key = `${stageId}/${nodeId}`;
+  if (IS_STATIC) {
+    const overrides = readStaticOverrides();
+    const cur = new Set(Array.isArray(overrides.quizPassed[key]) ? overrides.quizPassed[key].map(Number) : []);
+    if (passed) cur.add(quizIndex);
+    else cur.delete(quizIndex);
+    overrides.quizPassed[key] = [...cur].sort((a, b) => a - b);
+    writeStaticOverrides(overrides);
+    state.workspace = applyStaticOverridesToWorkspace(state.baseWorkspace);
+    renderSidebar();
+    refreshHeroMasteryOnly();
+    toast(passed ? '已记录自检题过关（暂存本机）' : '已取消该题过关记录');
+    return;
+  }
+  try {
+    const res = await api(`/api/node/${encodeURIComponent(stageId)}/${encodeURIComponent(nodeId)}/quiz`, {
+      method: 'POST',
+      body: JSON.stringify({ quizIndex, passed }),
+    });
+    state.workspace = res.workspace;
+    renderSidebar();
+    refreshHeroMasteryOnly();
+    toast(passed ? '已记录自检题过关并同步本地状态' : '已取消该题过关记录');
+  } catch (err) {
+    toast(err.message);
+  }
+}
+
+async function toggleLabManualVerified(stageId, nodeId, verified) {
+  const key = `${stageId}/${nodeId}`;
+  if (IS_STATIC) {
+    const overrides = readStaticOverrides();
+    if (verified) overrides.labVerified[key] = true;
+    else delete overrides.labVerified[key];
+    writeStaticOverrides(overrides);
+    state.workspace = applyStaticOverridesToWorkspace(state.baseWorkspace);
+    renderSidebar();
+    refreshHeroMasteryOnly();
+    toast(verified ? '已标记 Lab 验收完成（暂存本机）' : '已取消 Lab 手动验收');
+    return;
+  }
+  try {
+    const res = await api(`/api/node/${encodeURIComponent(stageId)}/${encodeURIComponent(nodeId)}/lab-verify`, {
+      method: 'POST',
+      body: JSON.stringify({ verified }),
+    });
+    state.workspace = res.workspace;
+    renderSidebar();
+    refreshHeroMasteryOnly();
+    toast(verified ? '已记录 Lab 验收完成' : '已取消 Lab 手动验收');
+  } catch (err) {
+    toast(err.message);
+  }
+}
+
+function refreshHeroMasteryOnly() {
+  const node = getCurrentNode();
+  if (!node) return;
+  const mastery = node.mastery || computeClientMastery(node);
+  const pill = $('#hero-mastery-pill');
+  if (pill) pill.textContent = `掌握度 ${mastery.score}% · 清单 ${node.checklist.checked}/${node.checklist.total}`;
+  const strip = $('.mastery-strip');
+  if (strip) {
+    strip.innerHTML = `
+      <div class="mastery-strip__bar-wrap">
+        <div class="mastery-strip__head">
+          <span>量化掌握度证据追踪（推荐验收线 ≥ ${mastery.threshold}%）</span>
+          <strong style="color:${mastery.ready ? 'var(--mastered)' : 'var(--learning)'}">${mastery.score}% ${mastery.ready ? '· 已达标' : '· 进行中'}</strong>
+        </div>
+        <div class="prog-bar"><div class="prog-bar__fill ${mastery.ready ? 'prog-bar__fill--ok' : ''}" style="width:${mastery.score}%"></div></div>
+      </div>
+      <div class="mastery-pills">
+        <span class="m-pill">清单 ${mastery.breakdown.checklist.done}/${mastery.breakdown.checklist.total} (${mastery.breakdown.checklist.score}/35)</span>
+        <span class="m-pill">自检 ${mastery.breakdown.quiz.done}/${mastery.breakdown.quiz.total} (${mastery.breakdown.quiz.score}/25)</span>
+        <span class="m-pill ${mastery.breakdown.lab.verified ? 'm-pill--ok' : ''}">Lab (${mastery.breakdown.lab.score}/25)</span>
+        <span class="m-pill">笔记/论文 (${mastery.breakdown.output.score}/15)</span>
+      </div>
+    `;
   }
 }
 
@@ -1391,9 +2104,7 @@ function bindProseHandlers(proseEl, file, rerenderFn) {
         writeStaticOverrides(overrides);
         state.workspace = applyStaticOverridesToWorkspace(state.baseWorkspace);
         renderSidebar();
-        const pill = $('.checklist-pill');
-        const node = getCurrentNode();
-        if (pill && node) pill.textContent = `知识清单 ${node.checklist.checked}/${node.checklist.total}`;
+        refreshHeroMasteryOnly();
         return;
       }
       try {
@@ -1477,17 +2188,165 @@ async function saveCurrentFile(rerenderFn) {
   }
 }
 
-/* Status Change & Deliverable Gate */
+/* Status Change & Quantified Mastery Deliverable Gate */
 function handleStatusClick(stageId, node, nextStatus) {
   if (node.rawStatus === nextStatus) return;
   if (nextStatus === 'mastered') {
     state.pendingMastered = { stageId, nodeId: node.id };
+    const m = node.mastery || computeClientMastery(node);
+    const b = m.breakdown;
     $('#gate-deliverable').textContent = node.deliverable;
-    $('#gate-checklist-summary').textContent = `当前知识清单完成进度：${node.checklist.checked} / ${node.checklist.total} 项 · 笔记 ${node.notes.length} 篇 · Lab ${node.labs.length} 个`;
+    $('#gate-score-card').innerHTML = `
+      <div class="prog-row">
+        <span>综合掌握度评分（推荐达标线 ≥ ${m.threshold}%）</span>
+        <strong style="color:${m.ready ? 'var(--mastered)' : 'var(--learning)'};font-size:16px">${m.score}%</strong>
+      </div>
+      <div class="prog-bar"><div class="prog-bar__fill ${m.ready ? 'prog-bar__fill--ok' : ''}" style="width:${m.score}%"></div></div>
+    `;
+    const items = [
+      {
+        ok: b.checklist.done >= Math.ceil(b.checklist.total * 0.8),
+        title: `知识掌握清单 (${b.checklist.done}/${b.checklist.total})`,
+        score: `${b.checklist.score} / ${b.checklist.weight} 分`,
+      },
+      {
+        ok: b.quiz.total === 0 || b.quiz.done >= Math.ceil(b.quiz.total * 0.6),
+        title: `闭卷过关自检题 (${b.quiz.done}/${b.quiz.total})`,
+        score: `${b.quiz.score} / ${b.quiz.weight} 分`,
+      },
+      {
+        ok: b.lab.verified,
+        title: `动手 Lab 实证 · ${b.lab.summary}`,
+        score: `${b.lab.score} / ${b.lab.weight} 分`,
+      },
+      {
+        ok: b.output.score >= 8,
+        title: `笔记沉淀与论文精读 · ${b.output.summary}`,
+        score: `${b.output.score} / ${b.output.weight} 分`,
+      },
+    ];
+    $('#gate-rubric-list').innerHTML = items
+      .map(
+        (it) => `
+        <div class="gate-rubric-item ${it.ok ? 'is-ok' : 'is-warn'}">
+          <span>${it.ok ? '✓' : '○'} ${escapeHtml(it.title)}</span>
+          <strong>${escapeHtml(it.score)}</strong>
+        </div>`
+      )
+      .join('');
+
+    $('#gate-checklist-summary').innerHTML = m.ready
+      ? `<span style="color:var(--mastered);font-weight:600">✓ 已达到推荐掌握度门槛，确认后将解锁所有后续（含跨阶段）依赖节点。</span>`
+      : `<span style="color:var(--learning)">尚未达到推荐验收条件（缺少：${escapeHtml(m.missing.join('；'))}）。建议补齐后再点亮 mastered。</span>`;
+
+    const overrideWrap = $('#gate-override-wrap');
+    const overrideChk = $('#gate-override-check');
+    const confirmBtn = $('#confirm-mastered-btn');
+    if (overrideWrap && overrideChk && confirmBtn) {
+      overrideChk.checked = false;
+      overrideWrap.hidden = m.ready;
+      confirmBtn.disabled = !m.ready;
+    }
     $('#mastered-modal').hidden = false;
     return;
   }
   commitNodeStatus(stageId, node.id, nextStatus);
+}
+
+/* Progress Sync Export / Import (Local <-> GitHub Pages Static) */
+function openSyncModal() {
+  const desc = $('#sync-mode-desc');
+  if (desc) {
+    desc.textContent = IS_STATIC
+      ? '当前为 GitHub Pages 在线版：导出的 JSON 可导入本地 Studio 直接写回 Markdown 与 PROGRESS.md；也可导入本地导出的进度覆盖本机浏览器。'
+      : '当前为本地读写版：导出 JSON 可带到在线站继续学习；导入在线站导出的 JSON 将直接同步写回本地 Markdown 文件、PROGRESS.md 与自检记录。';
+  }
+  $('#sync-json-input').value = '';
+  $('#sync-modal').hidden = false;
+}
+
+async function handleExportSync() {
+  let payload;
+  if (IS_STATIC) {
+    const ov = readStaticOverrides();
+    payload = {
+      schema: 'ai-infra-studio-progress-v2',
+      exportedAt: new Date().toISOString(),
+      source: 'github-pages-static',
+      statuses: ov.statuses,
+      checkboxes: ov.checkboxes,
+      quizPassed: ov.quizPassed,
+      labVerified: ov.labVerified,
+    };
+  } else {
+    payload = await api('/api/sync/export');
+  }
+  const text = JSON.stringify(payload, null, 2);
+  $('#sync-json-input').value = text;
+  const blob = new Blob([text], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `ai-infra-progress-${new Date().toISOString().slice(0, 10)}.json`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+  toast('已导出学习进度快照 JSON');
+}
+
+async function handleImportSync() {
+  const raw = $('#sync-json-input').value.trim();
+  if (!raw) {
+    toast('请先选择 JSON 文件或粘贴快照内容');
+    return;
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    toast('JSON 格式无效，请检查内容');
+    return;
+  }
+
+  if (IS_STATIC) {
+    const cur = readStaticOverrides();
+    const merged = {
+      statuses: { ...cur.statuses, ...(parsed.statuses || {}) },
+      checkboxes: { ...cur.checkboxes, ...(parsed.checkboxes || {}) },
+      quizPassed: { ...cur.quizPassed, ...(parsed.quizPassed || {}) },
+      labVerified: { ...cur.labVerified, ...(parsed.labVerified || {}) },
+    };
+    writeStaticOverrides(merged);
+    state.workspace = applyStaticOverridesToWorkspace(state.baseWorkspace);
+    $('#sync-modal').hidden = true;
+    renderSidebar();
+    rerenderCurrentView();
+    toast('已导入进度快照并应用到本机浏览器');
+    return;
+  }
+
+  try {
+    const res = await api('/api/sync/import', {
+      method: 'POST',
+      body: JSON.stringify(parsed),
+    });
+    state.workspace = res.workspace;
+    $('#sync-modal').hidden = true;
+    renderSidebar();
+    rerenderCurrentView();
+    toast(`已同步到本地磁盘（更新 ${res.appliedStatuses} 个状态、${res.appliedCheckboxes} 项勾选）`);
+  } catch (err) {
+    toast(err.message);
+  }
+}
+
+async function rerenderCurrentView() {
+  if (state.view === 'global-dag') renderGlobalDagView();
+  else if (state.view === 'stage') renderStageView();
+  else if (state.view === 'node' && state.activeFilePath) await loadAndRenderNodeFile(state.activeFilePath);
+  else if (state.view === 'library') await renderLibraryView(state.libraryTab || 'matrix');
+  else if (state.view === 'overview') await renderOverviewView(state.overviewTab || 'progress');
 }
 
 async function commitNodeStatus(stageId, nodeId, nextStatus) {
@@ -2204,20 +3063,36 @@ function setupGlobalListeners() {
       localStorage.removeItem(STATIC_STORE_KEY);
       state.workspace = applyStaticOverridesToWorkspace(state.baseWorkspace);
       renderSidebar();
-      if (state.view === 'stage') renderStageView();
-      else if (state.view === 'node' && state.activeFilePath) await loadAndRenderNodeFile(state.activeFilePath);
-      else if (state.view === 'library') await renderLibraryView(state.libraryTab || 'matrix');
-      else if (state.view === 'overview') await renderOverviewView(state.overviewTab || 'progress');
+      await rerenderCurrentView();
       toast('已恢复为仓库同步进度');
       return;
     }
     state.workspace = await fetchWorkspace();
     renderSidebar();
-    if (state.view === 'stage') renderStageView();
-    else if (state.view === 'node' && state.activeFilePath) await loadAndRenderNodeFile(state.activeFilePath);
-    else if (state.view === 'library') await renderLibraryView(state.libraryTab || 'matrix');
-    else if (state.view === 'overview') await renderOverviewView(state.overviewTab || 'progress');
+    await rerenderCurrentView();
     toast('已重新扫描本地文件');
+  });
+
+  $('#nav-global-dag')?.addEventListener('click', () => {
+    if (!confirmLeaveDirty()) return;
+    navigateToUtility('global-dag');
+  });
+
+  $('#open-sync-modal')?.addEventListener('click', openSyncModal);
+  $('#btn-export-sync')?.addEventListener('click', () => handleExportSync().catch((e) => toast(e.message)));
+  $('#btn-import-sync')?.addEventListener('click', () => handleImportSync().catch((e) => toast(e.message)));
+  $('#sync-file-input')?.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const text = await file.text();
+    $('#sync-json-input').value = text;
+    e.target.value = '';
+    toast(`已载入 ${file.name}，点击「应用导入」生效`);
+  });
+
+  $('#gate-override-check')?.addEventListener('change', (e) => {
+    const confirmBtn = $('#confirm-mastered-btn');
+    if (confirmBtn) confirmBtn.disabled = !e.target.checked;
   });
 
   $$('#utility-nav .nav-item').forEach((btn) => {
@@ -2366,11 +3241,11 @@ async function boot() {
   }
   if (hash.startsWith('#view=')) {
     const v = decodeURIComponent(hash.slice(6));
-    if (['overview', 'library', 'inbox', 'progress', 'papers', 'github', 'roadmap', 'publish'].includes(v)) {
+    if (['global-dag', 'overview', 'library', 'inbox', 'progress', 'papers', 'github', 'roadmap', 'publish'].includes(v)) {
       return navigateToUtility(v);
     }
   }
-  navigateToStage('00-foundations');
+  navigateToUtility('global-dag');
 }
 
 boot().catch((err) => {

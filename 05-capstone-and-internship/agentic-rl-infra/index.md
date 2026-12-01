@@ -7,6 +7,7 @@ stageEn: Cross-Stack Infra
 stageOrder: 1
 order: 3
 prereqs: []
+crossPrereqs: [eval-harness-ci, train-memory-zero, vllm-sglang-lab]
 status: todo
 deliverable: 精读 verl (HybridFlow) 架构与 3D-HybridEngine 权重重切分，单卡跑通极简多步 Rollout-更新闭环
 ---
@@ -32,6 +33,11 @@ flowchart LR
     D --> E["Actor 训练引擎 (FSDP2 / Megatron 反向更新)"]
     E -->|"3D-HybridEngine 就地重切分 / NCCL 广播"| B
 ```
+
+> **前置基础速览（强化学习最小直觉）**：如果你之前只做过预训练或 SFT，用 3 句话建立 LLM RL 心智即可顺畅读懂本节——
+> 1. **策略（Policy $\pi_\theta$）与轨迹（Trajectory / Rollout）**：语言模型本身就是策略 $\pi_\theta(a_t \mid s_t)$，每生成一个 Token 是一步动作，整段推理与工具调用历史构成一条轨迹；
+> 2. **奖励（Reward $r$）与优势（Advantage $\hat{A}$）**：SFT 只会模仿标准答案，而 RL 用外部 Verifier（如代码单测通过 = +1、失败 = 0）给整条轨迹打分；**优势 $\hat{A}$** 衡量“这条轨迹比同题平均表现好多少”，正优势放大生成概率，负优势抑制生成概率；
+> 3. **PPO Clip vs GRPO**：为防止一次更新步子太大把模型训崩，PPO 引入旧策略概率比 $\rho_t = \pi_\theta / \pi_{\text{old}}$ 裁剪区间 $[1-\epsilon, 1+\epsilon]$，并额外训练一个 Critic 网络估计基线；**GRPO** 则对同一题并行采样 $G$ 条轨迹，直接用组内均值/标准差当基线，省掉整套 Critic 网络。
 
 ## 2. 核心原理深挖
 

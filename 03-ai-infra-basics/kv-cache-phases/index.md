@@ -7,8 +7,9 @@ stageEn: Kernels & KV Cache
 stageOrder: 2
 order: 1
 prereqs: [roofline-arithmetic]
+crossPrereqs: []
 status: todo
-deliverable: 单卡实测有无 KV Cache 的逐 Token 延迟与显存曲线，公式预测与实测误差对齐到 5% 内
+deliverable: 单卡实测有无 KV Cache 的逐 Token 延迟与显存曲线，在固定模型与 memory_allocated 净增量口径下完成公式对账与误差归因
 ---
 
 # 推理两阶段与 KV 账本
@@ -275,10 +276,12 @@ if __name__ == "__main__":
    - `use_cache=True`：除第 1 步（TTFT）稍高外，后续每步耗时几乎是一条平坦水平线（仅因读取渐长的 KV Cache 略有微弱上升）。
 3. **常见坑点**：HuggingFace 原生循环在开启 `use_cache=True` 时，由于纯 Python Eager 调度开销，小模型（0.5B/1.5B）实测速度往往远低于理论带宽极限（这是 CPU Launch-bound，后续 `vllm-sglang-lab` 用 CUDA Graph 解决）。
 
-### Lab 2：公式预测 vs 单卡实测显存与带宽对齐（误差 < 5%）
-1. 用 `./labs/llm_memory_calculator.py` 计算你所测模型在 `S = 4096`（可人工构造 4096 长度 Prompt 跑一次 Prefill 后记录 `torch.cuda.memory_allocated()`）前后显存增量 $\Delta M_{\text{actual}}$。
-2. 对比公式预测值 $M_{\text{KV}}$ 与实测增量 $\Delta M_{\text{actual}}$，验证两者误差落在 **5% 以内**。
-3. **常见坑点**：`torch.cuda.memory_reserved()` 包含 PyTorch 缓存分配器预留碎片，核对理论 KV 精确增量时应使用 `torch.cuda.memory_allocated()`，且先执行一次 `torch.cuda.empty_cache()` 并确保无梯度图残留（`@torch.inference_mode()`）。
+### Lab 2：公式预测 vs 实测显存与带宽对账（限定统计口径）
+1. 用 `./labs/starter.py`（或在单卡上加载同精度静态 KV 模型）在 `@torch.inference_mode()` 下构造不同序列长度 `S = 512 / 2048 / 4096`，严格区分三类显存指标：
+   - **纯张量净增量**（`torch.cuda.memory_allocated()` 或 KV 张量对象 `nbytes` 之和）：仅统计 K/V Tensor 真实字节，可与公式 $M_{\text{KV}} = 2 L n_{\text{kv}} d_{\text{head}} S B b$ 做精确对齐（固定长序列下通常偏差在数个百分点内）；
+   - **Allocator 预留量**（`torch.cuda.memory_reserved()`）：受 PyTorch Block 粒度和碎片影响，必然高于公式值；
+   - **进程总显存**（`nvidia-smi`）：叠加 CUDA Context（约 300–600 MiB）、cuBLAS Workspace 与临时激活。
+2. 对比理论预测 $M_{\text{KV}}$ 与净增量实测值，并量化解释 `allocated` / `reserved` / `nvidia-smi` 三者差值来源（而非脱离硬件与口径追求统一百分比门槛）。
 
 ## 7. 过关自检题（含折叠参考要点）
 

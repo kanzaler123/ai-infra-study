@@ -7,6 +7,7 @@ stageEn: Scale & Profiling
 stageOrder: 3
 order: 2
 prereqs: [flash-attention, nccl-3d-parallel, quant-spec-decode]
+crossPrereqs: [pytorch-profiler]
 status: todo
 deliverable: 单卡注入 4 类典型性能反模式并用 nsys/ncu 逐一抓取定位与修复，输出完整优化前后对照表
 ---

@@ -7,6 +7,7 @@ stageEn: Hardware & Modeling
 stageOrder: 1
 order: 2
 prereqs: [gpu-architecture]
+crossPrereqs: [pytorch-profiler]
 status: todo
 deliverable: 画出本机 GPU Roofline 曲线，定位 VectorAdd/LayerNorm/GEMM/MatVec 瓶颈并算清拐点
 ---
@@ -23,7 +24,9 @@ GPU 执行任何算子的耗时下界由“算完需要的时间”和“搬完�
 
 $$T_{\text{lower}} = \max\!\left(\frac{\text{FLOPs}}{\pi_{\text{peak}}},\;\frac{\text{Bytes}}{\beta_{\text{HBM}}}\right)$$
 
-在 H100 上，BF16 峰值算力 $\pi_{\text{peak}} = 989\;\text{TFLOPS}$ 与显存带宽 $\beta_{\text{HBM}} = 3.35\;\text{TB/s}$ 的比值高达 **295 FLOPs/Byte**；这意味着只要你的算子每搬运 1 字节数据所做的浮点运算少于 295 次，算力单元就必然处于饥饿状态。
+在 H100 上，BF16 峰值算力 $\pi_{\text{peak}} = 989\;\text{TFLOPS}$ 与显存带宽 $\beta_{\text{HBM}} = 3.35\;\text{TB/s}$ 的比值高达 **295 FLOPs/Byte**；这意味着在**理想化 Roofline 模型**下，只要你的算子每搬运 1 字节片外数据所做的浮点运算少于 295 次，算力单元就必然处于饥饿状态。
+
+> **严谨边界提醒（理想模型 ≠ 全部现实瓶颈）**：将算子划分为 Memory-bound 与 Compute-bound 是**理想一阶性能上界判断**，假设数据均从 HBM 流入且零调度开销。真实 GPU 执行中还存在第三类常见瓶颈——**Latency / Overhead-bound**（小张量高频 Kernel Launch 发射开销、CPU 同步等待、未填满 SM 的 Wave Quantization、Warp 分支分化，或热数据完全命中 L2 Cache 而短暂突破 HBM 斜坡）。因此必须结合 `§2` 的经验屋顶折扣与 `nsys/ncu` 实测共同定位。
 
 ```mermaid
 flowchart LR

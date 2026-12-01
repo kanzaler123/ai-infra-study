@@ -7,6 +7,7 @@ stageEn: Protocol & Context
 stageOrder: 2
 order: 3
 prereqs: [structured-tool-call]
+crossPrereqs: [python-asyncio]
 status: todo
 deliverable: 实现独立 Tool Gateway，具备风险分级、高危审批钩子、令牌桶限流与失败熔断器
 ---

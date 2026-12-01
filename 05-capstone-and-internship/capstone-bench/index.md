@@ -7,6 +7,7 @@ stageEn: Ship & Interview
 stageOrder: 3
 order: 1
 prereqs: [capstone-build]
+crossPrereqs: [nsys-ncu-cluster, eval-harness-ci]
 status: todo
 deliverable: 产出融合项目端到端压测报告、Bottleneck Trace 复盘，并蒸馏同步至 kanzaler123.github.io 展示站
 ---

@@ -7,6 +7,7 @@ stageEn: Core Systems
 stageOrder: 2
 order: 3
 prereqs: [chunked-pd-serving]
+crossPrereqs: [roofline-arithmetic]
 status: todo
 deliverable: 单卡实测 W4A16(AWQ)/FP8 量化在不同 batch 下的收益拐点，并手写拒绝采样验证投机解码无损性
 ---

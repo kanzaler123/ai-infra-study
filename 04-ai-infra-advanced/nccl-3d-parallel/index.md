@@ -7,6 +7,7 @@ stageEn: Core Systems
 stageOrder: 2
 order: 2
 prereqs: [train-memory-zero]
+crossPrereqs: [gpu-architecture]
 status: todo
 deliverable: 单机多进程手写 Ring-AllReduce 与 Megatron TP 线性层并对齐梯度，写齐 DP/TP/PP 通信计算器
 ---

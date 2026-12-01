@@ -7,6 +7,7 @@ stageEn: Cross-Stack Infra
 stageOrder: 1
 order: 1
 prereqs: []
+crossPrereqs: [context-compiler, kv-cache-phases, paged-attention]
 status: todo
 deliverable: 单卡跑 SGLang/vLLM 压测多轮 Agent 负载，量化 Radix/Prefix Cache 命中与工具等待期 KV 成本
 ---
@@ -302,7 +303,7 @@ if __name__ == "__main__":
 
 ### Lab 2：工具等待期 DRAM 卸载（LMCache）与显存超售压测
 - **执行步骤**：将并发提升至 GPU KV Cache 显存容量的 **1.5×~2×**（拉长上下文或提高并发使纯 GPU 缓存发生频繁驱逐），对比「纯 GPU Radix/APC」与「挂载 `LMCache` 卸载等待期 KV 至 Host DRAM」两种配置下的 P95 TTFT、驱逐重算率与 PCIe 带宽利用率（`nvidia-smi dmon`）。
-- **定量验收标准**：证明在显存超售场景下，DRAM 卸载将驱逐导致的重算延迟削峰 **≥ 40%**，并用实测数据验证你在 2.2 节写出的 PCIe 搬运 vs 重算公式误差在 25% 以内。
+- **定量验收标准（口径透明）**：记录清晰硬件环境（GPU 型号、PCIe 代际带宽、并发度与上下文长度），对比「纯 GPU 驱逐重算」vs「LMCache Host DRAM 卸载恢复」下的 P50/P95 TTFT 与重算比例变化，并验证实测 PCIe 搬运耗时与第 2.2 节一阶理论模型的偏差归因（如非 Pinned 拷贝、调度队列等待等）。
 
 ## 7. 过关自检题（含折叠参考要点）
 

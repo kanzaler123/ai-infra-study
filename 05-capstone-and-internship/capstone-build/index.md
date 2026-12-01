@@ -7,6 +7,7 @@ stageEn: Capstone Build
 stageOrder: 2
 order: 1
 prereqs: [agentic-prefix-kv, constrained-decoding]
+crossPrereqs: [minimal-harness, container-sandbox]
 status: todo
 deliverable: 选定 1 个 AI Infra × Agent Infra 融合项目完成架构设计、核心代码与自动化测试，可一键复现
 ---
@@ -281,7 +282,7 @@ if __name__ == "__main__":
 
 ### Lab 2：完成 2 轮瓶颈优化与混沌故障注入闭环
 - **执行步骤**：先在 MVP 上跑出 Baseline（`B0`）的性能与 Trace 数据，找出耗时占比最高的 Top-2 瓶颈，分别实施 2 轮针对性优化（`O1`、`O2`），并在 `tests/test_fault_injection.py` 中注入“工具死循环超时”“并发瞬时 3× 突增”“进程崩溃重放恢复”三种故障。
-- **定量验收标准**：至少一项关键延迟指标（如 P95 TTFT、沙箱启动或 Rollout 吞吐）相比 `B0` 改善 **≥ 40%**；全部故障注入用例通过且验证无僵尸容器、无重复扣费/非幂等副作用。
+- **定量验收标准（基线透明 + 可复现消融）**：完整公开强基线 `B0` 的模型规格、硬件型号、并发配置与吞吐/延迟绝对值（避免靠“故意写慢的基线”刷出虚高的相对百分比）；2 轮优化 `O1/O2` 均需在相同确定性工作负载下重复测量并给出 P50/P95 延迟与吞吐的显著改善证据（附 Trace 瓶颈转移图）；全部故障注入用例通过且验证无僵尸容器、无重复扣费/非幂等副作用。
 
 ## 7. 过关自检题（含折叠参考要点）
 

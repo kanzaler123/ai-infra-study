@@ -7,6 +7,7 @@ stageEn: Replay & Evaluation
 stageOrder: 3
 order: 1
 prereqs: [otel-tracing]
+crossPrereqs: []
 status: todo
 deliverable: 实现工具录制与离线 Mock 回放引擎，能零副作用复现历史轨迹并完成失败根因分类统计
 ---

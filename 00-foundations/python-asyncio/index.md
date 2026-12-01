@@ -7,6 +7,7 @@ stageEn: Systems & Async
 stageOrder: 1
 order: 1
 prereqs: []
+crossPrereqs: []
 status: todo
 deliverable: 手写带 Semaphore 限并发、单任务超时重试与优雅取消的 100 并发异步调度器
 ---

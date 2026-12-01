@@ -5,6 +5,7 @@
   "scripts": {
     "studio": "node studio/server.mjs",
     "build:web": "node scripts/validate-workspace.mjs && node studio/build-static.mjs",
-    "validate": "node scripts/validate-workspace.mjs"
+    "validate": "node scripts/validate-workspace.mjs",
+    "labs": "python scripts/run-labs.py"
   }
 }

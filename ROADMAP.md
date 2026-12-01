@@ -1,24 +1,48 @@
-# AI Infra × Agent Infra 六阶段完整学习路线图
+# AI Infra × Agent Infra 双轨全局学习路线图
 
-> **起点画像**：已掌握 `Python / PyTorch / Transformer` 基础原理，手头有**稳定可用的单张 NVIDIA GPU**。  
-> **排布与融通原则**：宏观按 **阶段 0 → 阶段 5** 递进；**每个阶段内部严格遵循展示端同构 DAG 排布规则**（3 层分层、每层 1~3 节点 ≤ 4 卡上限、零环、零跨多层跳边、单节点强绑定可验收 `deliverable`）。所有开源书、公开课、标杆源码（[`GITHUB_RESOURCES.md`](./GITHUB_RESOURCES.md)）与 35 篇核心论文（[`papers/README.md`](./papers/README.md)）均已按节点深度融通至各节点的 `§4 融通精讲` 与节点顶部联动面板中。
+> **起点画像**：已掌握 `Python / PyTorch / Transformer` 基础原理，手头有**稳定可用的单张 NVIDIA GPU**（核心 Lab 亦提供 CPU 适配路径）。  
+> **双轨并行 + 跨阶段全局 DAG 原则**：
+> - **宏观拓扑不再线性串行**：`阶段 0（共同基础）` 分出三条支线，**Agent Infra 轨（阶段 1 → 阶段 2）**与 **AI Infra 轨（阶段 3 → 阶段 4）完全可以并行或交替推进**，最终在 **阶段 5（跨方向融合与综合项目）** 汇合；
+> - **兼容展示站同构契约**：每个节点同时维护两类前置——`prereqs`（阶段内硬前置，严格保持 3 层、每层 ≤ 4 卡、零环、零跨多层跳边，支持单向蒸馏至展示站）与 `crossPrereqs`（跨阶段真实前置，在 Study Studio 与校验脚本中组成完整的 **43 节点 / 85 边全局知识依赖网**）。
+> - 所有开源书、公开课、标杆源码（[`GITHUB_RESOURCES.md`](./GITHUB_RESOURCES.md)）与 35 篇核心论文（[`papers/README.md`](./papers/README.md)）均已融通至各节点的 `§4 融通精讲`；阅读时可在 Studio 内按 **L1 概念入门 / L2 工程实战 / L3 源码研究** 分级切换。
 
 ---
 
-## 一、宏观六阶段主干
+## 一、宏观双轨并行与汇合拓扑
 
 ```mermaid
-flowchart LR
-    S0["阶段 0<br/>共同基础<br/>(7 节点)"] --> S1["阶段 1<br/>Agent Infra 入门<br/>(7 节点)"]
-    S1 --> S2["阶段 2<br/>Agent Infra 进阶<br/>(7 节点)"]
-    S2 --> S3["阶段 3<br/>AI Infra 入门<br/>(7 节点)"]
-    S3 --> S4["阶段 4<br/>AI Infra 进阶<br/>(8 节点)"]
-    S4 --> S5["阶段 5<br/>融合项目 / 实习准备<br/>(7 节点)"]
+flowchart TD
+    S0["阶段 0 · 共同基础层<br/>(7 节点 · 三支按需补课)"]
+
+    subgraph AGENT["Agent Infra 轨道（可与 AI 轨并行推进）"]
+        S1["阶段 1 · Agent Infra 基础层<br/>(7 节点 · FSM/Tool/MCP/Context/Memory)"]
+        S2["阶段 2 · Agent Infra 运行时与可靠性层<br/>(7 节点 · Durable/Sandbox/OTel/Replay/Eval)"]
+        S1 --> S2
+    end
+
+    subgraph AI["AI Infra 轨道（可与 Agent 轨并行推进）"]
+        S3["阶段 3 · AI Infra 基础与单卡引擎层<br/>(7 节点 · GPU&CUDA模型/Roofline/KV/Paged/Triton/Batching)"]
+        S4["阶段 4 · AI Infra 进阶与扩展层<br/>(8 节点 · CUDA GEMM/FlashAttn/ZeRO/3D并行/量化/nsys)"]
+        S3 --> S4
+    end
+
+    S5["阶段 5 · 跨方向融合与实习准备<br/>(7 节点 · Prefix KV / XGrammar / Agentic RL / Capstone)"]
+
+    S0 -->|"左支: asyncio → network-sse-rpc"| S1
+    S0 -->|"中支: linux-process-mem → container-primitives"| S2
+    S0 -->|"右支: cpp-memory → pytorch-internals → profiler"| S3
+    S2 --> S5
+    S4 --> S5
 ```
+
+> **典型推进路线**：
+> - **Agent Infra 优先线**：`S0 左/中支 → S1 → S2 → S5（Agentic Serving / Capstone）`
+> - **AI Infra 优先线**：`S0 右支 → S3 → S4 → S5（Prefix KV / Constrained Decoding / Capstone）`
+> - **全栈交替线**：每周 3 天推 AI Infra 轨 + 2 天推 Agent Infra 轨，两条线自然在 `agentic-prefix-kv`、`constrained-decoding`、`agentic-rl-infra` 汇合。
 
 ---
 
-## 二、阶段内 DAG 拓扑与全量 43 节点索引
+## 二、阶段内 DAG 拓扑与全量 43 节点索引（含跨阶段依赖说明）
 
 ### 阶段 0 · 共同基础（[`00-foundations/`](./00-foundations/README.md) · 7 节点 · `3 → 3 → 1`）
 > **按需补课策略**：进阶段 1 前先通左支（`python-asyncio → network-sse-rpc`），进阶段 2 沙箱前通中支（`linux-process-mem → container-primitives`），进阶段 3 前通右支（`cpp-memory-cache → pytorch-internals → pytorch-profiler`）。
@@ -72,7 +96,7 @@ flowchart LR
 | :---: | :---: | :--- | :--- | :--- | :--- |
 | 1 · 硬件建模 | 1 | [`gpu-architecture`](./03-ai-infra-basics/gpu-architecture/index.md) | GPU 架构与存储层次 | `[]` | 摸清本机 GPU 的 SM/Warp/Tensor Core/HBM 规格，用微基准实测显存带宽与算力上限 |
 | 1 · 硬件建模 | 2 | [`roofline-arithmetic`](./03-ai-infra-basics/roofline-arithmetic/index.md) | Roofline 与推理算术 | `[gpu-architecture]` | 画出本机 GPU Roofline 曲线，定位 VectorAdd/LayerNorm/GEMM/MatVec 瓶颈并算清拐点 |
-| 2 · 算子缓存 | 1 | [`kv-cache-phases`](./03-ai-infra-basics/kv-cache-phases/index.md) | 推理两阶段与 KV 账本 | `[roofline-arithmetic]` | 单卡实测有无 KV Cache 的逐 Token 延迟与显存曲线，公式预测与实测误差对齐到 5% 内 |
+| 2 · 算子缓存 | 1 | [`kv-cache-phases`](./03-ai-infra-basics/kv-cache-phases/index.md) | 推理两阶段与 KV 账本 | `[roofline-arithmetic]` | 单卡实测有无 KV Cache 的逐 Token 延迟与显存曲线，在固定模型与 memory_allocated 净增量口径下完成公式对账与误差归因 |
 | 2 · 算子缓存 | 2 | [`paged-attention`](./03-ai-infra-basics/paged-attention/index.md) | PagedAttention 显存分页 | `[kv-cache-phases]` | 手写带 BlockTable 与空闲块池的迷你分页 KV 管理器，验证碎片消除与 Copy-on-Write |
 | 2 · 算子缓存 | 3 | [`triton-kernels`](./03-ai-infra-basics/triton-kernels/index.md) | Triton 算子融合入门 | `[roofline-arithmetic]` | 通关 Triton Puzzles 核心题并单卡手写 Fused Softmax + RMSNorm，实测带宽超越 PyTorch 朴素版 |
 | 3 · 调度引擎 | 1 | [`continuous-batching`](./03-ai-infra-basics/continuous-batching/index.md) | 连续批处理与引擎调度 | `[paged-attention]` | 精读 nano-vllm/mini-sglang 调度核心并手写支持动态入队、完成释放与抢占的迭代级调度器 |

@@ -7,6 +7,7 @@ stageEn: Scheduling & Engines
 stageOrder: 3
 order: 2
 prereqs: [continuous-batching, triton-kernels]
+crossPrereqs: [network-sse-rpc, pytorch-profiler]
 status: todo
 deliverable: 在单卡部署 vLLM/SGLang 跑通多并发压测，绘制并发-TTFT-TPOT-吞吐曲线并分析 CUDA Graph 收益
 ---

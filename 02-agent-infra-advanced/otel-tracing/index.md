@@ -7,6 +7,7 @@ stageEn: Sandbox & Tracing
 stageOrder: 2
 order: 1
 prereqs: [durable-execution, multi-agent-orch]
+crossPrereqs: []
 status: todo
 deliverable: 接入兼容 OTel GenAI 语义的 Span 采集，输出含耗时瀑布图与 Token/缓存成本拆解的报告
 ---

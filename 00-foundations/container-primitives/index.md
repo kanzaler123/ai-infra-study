@@ -7,6 +7,7 @@ stageEn: Protocols & Isolation
 stageOrder: 2
 order: 2
 prereqs: [linux-process-mem]
+crossPrereqs: []
 status: todo
 deliverable: 用 unshare/Docker 复现 PID/Net 隔离与 cgroups 内存/PIDs 限额触发并记录退出码
 ---

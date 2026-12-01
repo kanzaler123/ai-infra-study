@@ -7,6 +7,7 @@ stageEn: Kernels & KV Cache
 stageOrder: 2
 order: 3
 prereqs: [roofline-arithmetic]
+crossPrereqs: [pytorch-internals]
 status: todo
 deliverable: 通关 Triton Puzzles 核心题并单卡手写 Fused Softmax + RMSNorm，实测带宽超越 PyTorch 朴素版
 ---
@@ -38,6 +39,10 @@ flowchart LR
         F2 --> F3["tl.store Row Y Once (SRAM/Regs -> HBM)"]
     end
 ```
+
+> **从 CUDA 过渡到 Triton 的心智桥接**（建议先通读 [gpu-architecture](../gpu-architecture/index.md) §1.1 的 CUDA 执行模型）：
+> - 在 **CUDA** 中，你写的是“单个 `Thread` 的逻辑”，需要手动算 `threadIdx.x`、声明 `__shared__`、写 `__syncthreads()` 并操心 32-Bank Conflict；
+> - 在 **Triton** 中，你写的是“整个 `Program`（对应一个 CUDA Thread Block / Tile）对一块连续张量的操作”，只需用 `tl.program_id(0)` 切分数据块，编译器自动在底层把这块 Tile 拆解到 `num_warps × 32` 个硬件线程上，自动完成合并访存与 Shared Memory 流水线调度。
 
 ## 2. 核心原理深挖
 

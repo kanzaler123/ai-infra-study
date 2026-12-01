@@ -7,6 +7,7 @@ stageEn: Sandbox & Tracing
 stageOrder: 2
 order: 3
 prereqs: [container-sandbox]
+crossPrereqs: []
 status: todo
 deliverable: 完成 Docker/gVisor/Firecracker 隔离架构分析，并实现容器预热暖池对比优化前后 P95 冷启动
 ---

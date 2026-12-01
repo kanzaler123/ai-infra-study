@@ -7,6 +7,7 @@ stageEn: Protocols & Isolation
 stageOrder: 2
 order: 1
 prereqs: [python-asyncio]
+crossPrereqs: []
 status: todo
 deliverable: 手写支持客户端断连即取消后台任务的 SSE 流式接口与最小 JSON-RPC 2.0 帧解析器
 ---

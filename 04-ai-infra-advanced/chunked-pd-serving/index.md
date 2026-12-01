@@ -7,6 +7,7 @@ stageEn: Kernels & Memory
 stageOrder: 1
 order: 3
 prereqs: []
+crossPrereqs: [kv-cache-phases, continuous-batching]
 status: todo
 deliverable: 拆解 Sarathi-Serve/DistServe 原理，在单卡实测长 Prompt 混合负载下 Chunked Prefill 对 TPOT 的改善
 ---

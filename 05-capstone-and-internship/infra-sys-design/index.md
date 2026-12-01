@@ -7,6 +7,7 @@ stageEn: Capstone Build
 stageOrder: 2
 order: 2
 prereqs: [agentic-prefix-kv, agentic-rl-infra]
+crossPrereqs: [otel-tracing, chunked-pd-serving, nccl-3d-parallel]
 status: todo
 deliverable: 沉淀 6 道高频系统设计（高并发推理网关/Agent 沙箱平台/多轮 KV 池化等）完整白板方案与速算卡
 ---

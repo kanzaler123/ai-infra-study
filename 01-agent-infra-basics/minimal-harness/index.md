@@ -7,6 +7,7 @@ stageEn: Memory & Harness
 stageOrder: 3
 order: 2
 prereqs: [hybrid-memory, mcp-protocol, tool-gateway]
+crossPrereqs: []
 status: todo
 deliverable: 整合状态机、MCP 网关、Context 编译器与记忆库，跑通完整多轮任务端到端冒烟测试
 ---

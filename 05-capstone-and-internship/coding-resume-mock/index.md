@@ -7,6 +7,7 @@ stageEn: Ship & Interview
 stageOrder: 3
 order: 2
 prereqs: [capstone-bench, infra-sys-design]
+crossPrereqs: [cuda-gemm-opt]
 status: todo
 deliverable: 完成高频手撕题清单（算子/并发/状态机）、简历量化重写与至少 2 轮完整项目深挖模拟面试
 ---

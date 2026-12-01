@@ -7,6 +7,7 @@ stageEn: Scale & Profiling
 stageOrder: 3
 order: 1
 prereqs: [flash-attention, nccl-3d-parallel]
+crossPrereqs: []
 status: todo
 deliverable: 拆解 Ring Attention/Ulysses CP 与 DeepSeek-V3 MoE EP/DualPipe 通信掩盖，完成量化成本分析笔记
 ---

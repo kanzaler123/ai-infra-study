@@ -7,6 +7,7 @@ stageEn: Scheduling & Engines
 stageOrder: 3
 order: 1
 prereqs: [paged-attention]
+crossPrereqs: [python-asyncio]
 status: todo
 deliverable: 精读 nano-vllm/mini-sglang 调度核心并手写支持动态入队、完成释放与抢占的迭代级调度器
 ---

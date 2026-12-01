@@ -7,6 +7,7 @@ stageEn: Memory & Harness
 stageOrder: 3
 order: 1
 prereqs: [context-compiler]
+crossPrereqs: []
 status: todo
 deliverable: 用 SQLite FTS5 + 本地向量 + RRF 搭建混合记忆库，在 30 题自建集量化对比 Recall@5
 ---

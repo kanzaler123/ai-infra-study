@@ -34,7 +34,12 @@
       </button>
 
       <div class="sidebar__section sidebar__section--stages">
-        <div class="sidebar__label">六阶段学习地图（DAG）</div>
+        <div class="sidebar__label">学习拓扑地图（全局 & 分阶段）</div>
+        <button type="button" class="nav-item nav-item--featured" data-view="global-dag" id="nav-global-dag">
+          <span class="nav-item__icon">◈</span>
+          <span class="nav-item__text">全局双轨 DAG 总图</span>
+          <span class="nav-badge" id="badge-edges">85 边</span>
+        </button>
         <nav class="stage-nav" id="stage-nav"></nav>
       </div>
 
@@ -60,7 +65,10 @@
 
       <div class="sidebar__foot">
         <span class="foot-hint" id="studio-mode-hint">本地实时读写 · 不影响展示站</span>
-        <button type="button" class="text-btn" id="refresh-workspace" title="重新扫描磁盘文件">刷新</button>
+        <div class="sidebar__foot-actions">
+          <button type="button" class="text-btn" id="open-sync-modal" title="导出/导入学习进度 JSON，同步本地与在线站">同步</button>
+          <button type="button" class="text-btn" id="refresh-workspace" title="重新扫描磁盘文件">刷新</button>
+        </div>
       </div>
     </aside>
 
@@ -132,19 +140,54 @@
 
   <!-- Mastered Deliverable Gate Modal -->
   <div class="modal-backdrop" id="mastered-modal" hidden>
-    <div class="dialog-card" role="dialog" aria-modal="true" aria-label="验收确认">
+    <div class="dialog-card dialog-card--wide" role="dialog" aria-modal="true" aria-label="验收确认">
       <div class="dialog-card__head">
-        <h3>验收门禁 · 确认标记为「已掌握」</h3>
+        <h3>节点掌握度验收 · 确认标记为「已掌握」</h3>
         <button type="button" class="icon-btn" data-close-modal="mastered-modal">✕</button>
       </div>
       <div class="dialog-body">
-        <p class="dialog-lead">按照学习闭环原则，仅当你真正完成了本节点的验收目标后，再点亮 <strong>mastered</strong> 解锁下游节点：</p>
         <blockquote class="gate-deliverable" id="gate-deliverable"></blockquote>
+        <div class="gate-score-card" id="gate-score-card"></div>
+        <div class="gate-rubric-list" id="gate-rubric-list"></div>
         <div class="gate-meta" id="gate-checklist-summary"></div>
+        <label class="gate-override-row" id="gate-override-wrap" hidden>
+          <input type="checkbox" id="gate-override-check" />
+          <span>我已通过线下推导/外部实验完成等效验证，仍确认标记为已掌握</span>
+        </label>
       </div>
       <div class="dialog-actions">
-        <button type="button" class="btn btn--ghost" data-close-modal="mastered-modal">再学一会儿</button>
+        <button type="button" class="btn btn--ghost" data-close-modal="mastered-modal">返回补齐缺失项</button>
         <button type="button" class="btn btn--emerald" id="confirm-mastered-btn">确认已完成验收，解锁后续</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Progress Sync Modal (Local <-> Online JSON) -->
+  <div class="modal-backdrop" id="sync-modal" hidden>
+    <div class="dialog-card dialog-card--wide" role="dialog" aria-modal="true" aria-label="进度同步与备份">
+      <div class="dialog-card__head">
+        <h3>本地工作台 ↔ 在线站进度同步</h3>
+        <button type="button" class="icon-btn" data-close-modal="sync-modal">✕</button>
+      </div>
+      <div class="dialog-body">
+        <p class="dialog-lead" id="sync-mode-desc">
+          导出标准 JSON 快照（包含节点状态、知识清单、论文勾选、自检通关与 Lab 验收记录），即可在本地 Studio 与 GitHub Pages 在线版之间无损双向同步。
+        </p>
+        <div class="sync-actions-row">
+          <button type="button" class="btn btn--primary" id="btn-export-sync">↓ 导出进度快照 JSON</button>
+          <label class="btn btn--ghost sync-file-btn">
+            ↑ 选择 JSON 文件导入
+            <input type="file" id="sync-file-input" accept="application/json,.json" hidden />
+          </label>
+        </div>
+        <label class="field">
+          <span>或直接粘贴进度 JSON 快照后点击导入</span>
+          <textarea id="sync-json-input" class="input-ctrl" rows="6" placeholder='{"schema":"ai-infra-studio-progress-v2","statuses":{...},"checkboxes":{...}}'></textarea>
+        </label>
+      </div>
+      <div class="dialog-actions">
+        <button type="button" class="btn btn--ghost" data-close-modal="sync-modal">关闭</button>
+        <button type="button" class="btn btn--emerald" id="btn-import-sync">应用导入的进度快照</button>
       </div>
     </div>
   </div>

@@ -7,6 +7,7 @@ stageEn: Cross-Stack Infra
 stageOrder: 1
 order: 2
 prereqs: []
+crossPrereqs: [structured-tool-call, continuous-batching]
 status: todo
 deliverable: 拆解 XGrammar 掩码重叠原理，手写极简 JSON Schema FSM LogitsProcessor 并实测吞吐开销
 ---

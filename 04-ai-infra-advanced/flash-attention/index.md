@@ -7,6 +7,7 @@ stageEn: Core Systems
 stageOrder: 2
 order: 1
 prereqs: [cuda-gemm-opt]
+crossPrereqs: [triton-kernels, kv-cache-phases]
 status: todo
 deliverable: 推导 Online Softmax 并用 Triton 实现简化版 FlashAttention Forward，实测长序列显存与速度优势
 ---
@@ -247,7 +248,7 @@ if __name__ == "__main__":
 | :--- | :--- | :--- | :--- | :--- |
 | **FA-1** (NeurIPS '22) | Ampere A100 | 外 $K_j,V_j$、内 $Q_i$；Grid $(B,H)$；Block 内 Split-K | 首创 IO-Aware 分块 + Online Softmax + 反向重计算，HBM IO 降至 $\Theta(N^2 d^2 M^{-1})$ | ~25–40% A100 峰值；内循环反复读写 $O_i$ 且长序列 SM 吃不满 |
 | **FA-2** (ICLR '24) | Ampere / Ada | **外 $Q_i$、内 $K_j,V_j$**；Grid $(\lceil N/B_r\rceil, BH)$；Block 内 **Split-Q** | 消灭 $O_i$ 重复 HBM 写；未归一化 $\tilde{O}_i$ + `exp2` 砍非 Matmul FLOPs；Causal 上三角零计算跳过 | **50–73% A100 峰值**；仍受限于同步流水与低吞吐 SFU Softmax 阻塞 |
-| **FA-3** (NeurIPS '24/25) | Hopper H100 (SM90) | **Warp Specialization**（Producer TMA + 2× Consumer WGMMA） | **Ping-Pong 调度**让一组 WG 跑 WGMMA、另一组跑 Softmax SFU；**块级 FP8 + Hadamard 不相干变换**降量化误差 $2.6\times$ | **75–85% H100 BF16 (740+ TFLOPS)**、**1.2 PFLOPS FP8** |
+| **FA-3** (NeurIPS '24 Spotlight) | Hopper H100 (SM90) | **Warp Specialization**（Producer TMA + 2× Consumer WGMMA） | **Ping-Pong 调度**让一组 WG 跑 WGMMA、另一组跑 Softmax SFU；**块级 FP8 + Hadamard 不相干变换**降量化误差 $2.6\times$ | **75–85% H100 BF16 (740+ TFLOPS)**、**1.2 PFLOPS FP8** |
 | **FlashInfer** (MLSys '25) | Ampere / Ada / Hopper | **Plan-Run 分离** + 统一 **Block-Sparse (BSR)** 抽象 | 统一承载 Paged KV + 变长 Ragged Batch + GQA Head 打包进 Tensor Core + **Cascade Attention** 共享前缀零重读 | 现代推理引擎（SGLang / vLLM）默认注意力底座 |
 | **NSA** (arXiv '25.02) | Hopper / Ampere (64K+) | **GQA 组共享选块** + 三分支硬对齐稀疏内核 | 打破“稀疏注意力因访存不连续而在 GPU 上反慢”魔咒：块压缩 + 块选择 + 滑窗全对齐 Tensor Core Tile | 64K 序列 Decode 提速最高 **$11.6\times$**，训练反向提速 **$6\times$** |
 
@@ -311,7 +312,7 @@ if __name__ == "__main__":
   当 $d=64, M=100\text{ KB}$（约 50K FP16 元素）时，$d^2 / M \approx 0.08 \ll 1$，HBM 读写骤降一个数量级！FA-2 通过交换外 $Q$ 内 $KV$、削减非 Matmul 指令、序列并行与 Split-Q 将实际算力利用率翻倍至 70%+。
 - **单卡 / 本地复现桥梁**：完成本节点 Lab 2（Triton FA-2 Forward 复现 1K→8K 显存线性增长与 $2\times\sim 5\times$ 提速）后，按 CS336 Assignment 2 补齐 `D_i = rowsum(dO * O)` 与 Triton Backward 内核，在单卡上用 `torch.autograd.gradcheck` 对齐 `dQ, dK, dV` 精度至 `< 1e-3`。
 
-#### 论文二：FlashAttention-3（Shah et al., NeurIPS 2024/2025）
+#### 论文二：FlashAttention-3（Shah et al., NeurIPS 2024 Spotlight, arXiv:2407.08608）
 *《FlashAttention-3: Fast and Accurate Attention with Asynchrony and Low-precision》*
 
 - **核心问题**：FA-2 在 Hopper H100 上仅跑到约 35% 理论算力，受困于同步等待、Softmax SFU 低吞吐以及直接 FP8 量化被注意力激活离群值击穿的问题。

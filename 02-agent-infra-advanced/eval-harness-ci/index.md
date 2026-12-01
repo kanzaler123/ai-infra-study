@@ -7,6 +7,7 @@ stageEn: Replay & Evaluation
 stageOrder: 3
 order: 2
 prereqs: [trajectory-replay, microvm-warmpool]
+crossPrereqs: []
 status: todo
 deliverable: 搭出 20~30 题自动化 Eval Harness，输出 pass@1 / pass^3 / 延迟成本对比表与退化阻断阈值
 ---

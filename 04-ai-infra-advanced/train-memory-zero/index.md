@@ -7,6 +7,7 @@ stageEn: Kernels & Memory
 stageOrder: 1
 order: 2
 prereqs: []
+crossPrereqs: [pytorch-internals, roofline-arithmetic]
 status: todo
 deliverable: 单卡实测 FP32/BF16+AdamW/重计算显存峰值并精确对账，推导出 ZeRO-1/2/3 显存与通信公式
 ---

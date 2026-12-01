@@ -7,6 +7,7 @@ stageEn: Kernels & Memory
 stageOrder: 1
 order: 1
 prereqs: []
+crossPrereqs: [gpu-architecture, roofline-arithmetic]
 status: todo
 deliverable: 在单卡/LeetGPU 完成 CUDA 并行归约与 Shared Memory Tiled GEMM，消除 Bank Conflict 并测 GFLOPS
 ---

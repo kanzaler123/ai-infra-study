@@ -7,6 +7,7 @@ stageEn: Systems & Async
 stageOrder: 1
 order: 2
 prereqs: []
+crossPrereqs: []
 status: todo
 deliverable: 用 strace/vmstat/nvidia-smi 定位进程信号、内存增长与 OOM 行为并写出诊断记录
 ---

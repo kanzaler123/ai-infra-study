@@ -7,6 +7,7 @@ stageEn: Hardware & Modeling
 stageOrder: 1
 order: 1
 prereqs: []
+crossPrereqs: [cpp-memory-cache, pytorch-internals]
 status: todo
 deliverable: 摸清本机 GPU 的 SM/Warp/Tensor Core/HBM 规格，用微基准实测显存带宽与算力上限
 ---
@@ -34,6 +35,24 @@ flowchart TD
     SMN --> L2
     L2 --> HBM["Global Memory HBM / GDDR (24-80 GB, ~500 cycles)"]
 ```
+
+### 1.1 进入 Triton 前的必修桥接：CUDA 基础编程模型最小心智
+
+哪怕后续日常优先用 Triton 写融合算子，也**必须先建立 CUDA 线程与存储的最小心智模型**，否则无法理解 Triton 的 `BLOCK_SIZE`、`num_warps` 与合并访存边界：
+
+```cpp
+// 最小 CUDA Kernel 心智：每个线程负责 1 个元素，通过 Grid/Block 坐标定位全局下标
+__global__ void vec_add(const float* a, const float* b, float* c, int n) {
+    int idx = blockIdx.x * blockDim.x + threadIdx.x;  // 全局唯一线程 ID
+    if (idx < n) {                                    // 边界保护（末尾 Block 可能越界）
+        c[idx] = a[idx] + b[idx];                     // 相邻 threadIdx.x 读相邻地址 -> 合并访存!
+    }
+}
+// 启动配置：vec_add<<<ceil(n / 256), 256>>>(a, b, c, n);
+```
+
+- **四级执行坐标**：`Grid`（整次 Kernel 启动，由多个 Block 组成）→ `Block / CTA`（落到同一个 SM，共享一块 Shared Memory，可用 `__syncthreads()` 块内同步）→ `Warp`（32 个连续线程，SIMT 锁步执行，遇到 `if/else` 不同走向会产生 **Warp Divergence** 串行执行两支）→ `Thread`（独占寄存器切片）。
+- **合并访存（Memory Coalescing）**：同一 Warp 的 32 个线程若读取连续 128B 显存地址，硬件会合并为 **1 次内存事务**；若跨步随机读取，会被拆成多达 32 次事务，实测有效带宽暴跌 10× 以上。
 
 ## 2. 核心原理深挖
 

@@ -7,6 +7,7 @@ stageEn: Profiling & Compile
 stageOrder: 3
 order: 1
 prereqs: [pytorch-internals]
+crossPrereqs: []
 status: todo
 deliverable: 用 torch.profiler 抓取小模型 Trace，在 Perfetto 标出 Launch 空泡并对比 torch.compile 收益
 ---

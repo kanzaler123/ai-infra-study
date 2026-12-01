@@ -7,6 +7,7 @@ stageEn: Protocol & Context
 stageOrder: 2
 order: 1
 prereqs: [agent-loop-fsm]
+crossPrereqs: []
 status: todo
 deliverable: 实现可控 Token 预算的 ContextCompiler，支持大输出外置句柄、摘要压缩并保前缀稳定
 ---

@@ -7,6 +7,7 @@ stageEn: Sandbox & Tracing
 stageOrder: 2
 order: 2
 prereqs: []
+crossPrereqs: [linux-process-mem, container-primitives]
 status: todo
 deliverable: 搭建加固 Docker 沙箱服务并通过红队自测（拦住 Fork Bomb、内存炸弹、死循环与断网逃逸）
 ---

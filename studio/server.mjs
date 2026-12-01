@@ -10,8 +10,11 @@ import {
   buildSearchCorpus,
   buildWorkspaceSnapshot,
   canDeletePath,
+  exportProgressSnapshot,
+  readStudioState,
   renderMarkdown,
   resolveWorkspacePath,
+  writeStudioState,
 } from './lib/workspace.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -328,6 +331,105 @@ const server = http.createServer(async (req, res) => {
         ok: true,
         status: body.status,
         file: buildFilePayload(WORKSPACE_ROOT, target.normalized, target.abs),
+        workspace: buildWorkspaceSnapshot(WORKSPACE_ROOT),
+      });
+    }
+
+    const quizMatch = pathname.match(/^\/api\/node\/([^/]+)\/([^/]+)\/quiz$/);
+    if (quizMatch && req.method === 'POST') {
+      const [, stageId, nodeId] = quizMatch;
+      if (!STAGE_IDS.has(stageId)) return sendError(res, 400, '非法阶段 ID');
+      const body = await readBody(req);
+      const qIdx = Number(body.quizIndex);
+      if (!Number.isInteger(qIdx) || qIdx < 0) return sendError(res, 400, '非法自检题编号');
+      const studioState = readStudioState(WORKSPACE_ROOT);
+      const key = `${stageId}/${nodeId}`;
+      const set = new Set(Array.isArray(studioState.quizPassed[key]) ? studioState.quizPassed[key].map(Number) : []);
+      if (body.passed) set.add(qIdx);
+      else set.delete(qIdx);
+      studioState.quizPassed[key] = [...set].sort((a, b) => a - b);
+      writeStudioState(WORKSPACE_ROOT, studioState);
+      return sendJson(res, 200, { ok: true, workspace: buildWorkspaceSnapshot(WORKSPACE_ROOT) });
+    }
+
+    const labVerifyMatch = pathname.match(/^\/api\/node\/([^/]+)\/([^/]+)\/lab-verify$/);
+    if (labVerifyMatch && req.method === 'POST') {
+      const [, stageId, nodeId] = labVerifyMatch;
+      if (!STAGE_IDS.has(stageId)) return sendError(res, 400, '非法阶段 ID');
+      const body = await readBody(req);
+      const studioState = readStudioState(WORKSPACE_ROOT);
+      const key = `${stageId}/${nodeId}`;
+      if (body.verified) studioState.labVerified[key] = true;
+      else delete studioState.labVerified[key];
+      writeStudioState(WORKSPACE_ROOT, studioState);
+      return sendJson(res, 200, { ok: true, workspace: buildWorkspaceSnapshot(WORKSPACE_ROOT) });
+    }
+
+    if (pathname === '/api/sync/export' && req.method === 'GET') {
+      return sendJson(res, 200, exportProgressSnapshot(WORKSPACE_ROOT));
+    }
+
+    if (pathname === '/api/sync/import' && req.method === 'POST') {
+      const body = await readBody(req);
+      let appliedStatuses = 0;
+      let appliedCheckboxes = 0;
+
+      if (body.statuses && typeof body.statuses === 'object') {
+        for (const [key, nextStatus] of Object.entries(body.statuses)) {
+          if (!VALID_STATUSES.has(nextStatus)) continue;
+          const [stageId, nodeId] = String(key).split('/');
+          if (!STAGE_IDS.has(stageId) || !nodeId) continue;
+          const target = resolveWorkspacePath(WORKSPACE_ROOT, `${stageId}/${nodeId}/index.md`, 'write');
+          if (!target || !fs.existsSync(target.abs)) continue;
+          const raw = fs.readFileSync(target.abs, 'utf8');
+          const next = updateFrontmatterStatus(raw, nextStatus);
+          if (next !== raw) {
+            fs.writeFileSync(target.abs, next, 'utf8');
+            syncProgressMdStatus(nodeId, nextStatus);
+            appliedStatuses += 1;
+          }
+        }
+      }
+
+      if (body.checkboxes && typeof body.checkboxes === 'object') {
+        for (const [relPath, boxMap] of Object.entries(body.checkboxes)) {
+          if (!boxMap || typeof boxMap !== 'object') continue;
+          const target = resolveWorkspacePath(WORKSPACE_ROOT, relPath, 'write');
+          if (!target || !fs.existsSync(target.abs)) continue;
+          const kind = relPath === 'papers/README.md' ? 'paper' : 'task';
+          for (const [idxStr, val] of Object.entries(boxMap)) {
+            const idx = Number(idxStr);
+            if (!Number.isInteger(idx) || idx < 0) continue;
+            try {
+              toggleCheckboxInFile(target.abs, { index: idx, checked: Boolean(val), kind });
+              appliedCheckboxes += 1;
+            } catch {
+              // ignore out-of-range checkbox indices across versions
+            }
+          }
+        }
+      }
+
+      const studioState = readStudioState(WORKSPACE_ROOT);
+      if (body.quizPassed && typeof body.quizPassed === 'object') {
+        for (const [k, arr] of Object.entries(body.quizPassed)) {
+          if (Array.isArray(arr)) {
+            studioState.quizPassed[k] = [...new Set(arr.map(Number).filter((x) => Number.isInteger(x) && x >= 0))].sort((a, b) => a - b);
+          }
+        }
+      }
+      if (body.labVerified && typeof body.labVerified === 'object') {
+        for (const [k, v] of Object.entries(body.labVerified)) {
+          if (v) studioState.labVerified[k] = true;
+          else delete studioState.labVerified[k];
+        }
+      }
+      writeStudioState(WORKSPACE_ROOT, studioState);
+
+      return sendJson(res, 200, {
+        ok: true,
+        appliedStatuses,
+        appliedCheckboxes,
         workspace: buildWorkspaceSnapshot(WORKSPACE_ROOT),
       });
     }

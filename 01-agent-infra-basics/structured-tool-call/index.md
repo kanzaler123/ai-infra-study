@@ -7,6 +7,7 @@ stageEn: Core Loop
 stageOrder: 1
 order: 2
 prereqs: [agent-loop-fsm]
+crossPrereqs: [network-sse-rpc]
 status: todo
 deliverable: 用原始 HTTP+SSE 跑通并行 Tool Calling 与 Pydantic 校验失败反馈自动重试
 ---

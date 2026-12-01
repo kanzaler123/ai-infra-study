@@ -7,6 +7,7 @@ stageEn: Systems & Async
 stageOrder: 1
 order: 3
 prereqs: []
+crossPrereqs: []
 status: todo
 deliverable: 复现矩阵行/列遍历与分块 GEMM 基准实验，结合 64B Cache Line 量化解释性能差异
 ---

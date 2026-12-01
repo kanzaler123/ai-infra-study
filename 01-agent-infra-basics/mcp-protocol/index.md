@@ -7,6 +7,7 @@ stageEn: Protocol & Context
 stageOrder: 2
 order: 2
 prereqs: [structured-tool-call]
+crossPrereqs: [network-sse-rpc]
 status: todo
 deliverable: 基于 stdio JSON-RPC 2.0 手写最小 MCP Client/Server 并跑通能力协商与工具调用
 ---

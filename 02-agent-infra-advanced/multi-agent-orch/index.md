@@ -7,6 +7,7 @@ stageEn: Reliability & Orchestration
 stageOrder: 1
 order: 2
 prereqs: [durable-execution]
+crossPrereqs: [python-asyncio]
 status: todo
 deliverable: 实现 Supervisor-Worker 扇出扇入并发编排，带全局配额背压、独立上下文与单分支容错
 ---

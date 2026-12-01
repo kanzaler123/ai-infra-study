@@ -7,6 +7,7 @@ stageEn: Protocols & Isolation
 stageOrder: 2
 order: 3
 prereqs: [cpp-memory-cache]
+crossPrereqs: []
 status: todo
 deliverable: 实测同步/异步 CUDA 计时偏差，并用脚本验证 Stride 零拷贝视图与 Caching Allocator 行为
 ---
@@ -39,6 +40,23 @@ sequenceDiagram
     Q->>GPU: Execute Kernel 2 & Kernel 3
     GPU-->>PY: D2H Copy Result (Pipeline Drained & Stalled!)
 ```
+
+### 1.1 前置速查：浮点数精度、存储/带宽单位与 Transformer 计算账本
+
+进入后续 GPU / 推理 / 分布式训练前，先把最容易混淆的三组底层直觉钉死：
+
+| 数值格式 | 位宽布局（符号+指数+尾数） | 每元素字节 | 动态范围 / 精度特点 | 典型用途 |
+| :--- | :---: | :---: | :--- | :--- |
+| **FP32** | `1 + 8 + 23` | `4 B` | 范围大（$10^{\pm 38}$）且精度高 | 优化器主权重、Softmax/LayerNorm 累加器 |
+| **FP16** | `1 + 5 + 10` | `2 B` | 最大值仅 `65504`，训练易上溢需 Loss Scaling | 推理权重/激活、Ampere/Ada Tensor Core |
+| **BF16** | `1 + 8 + 7` | `2 B` | 与 FP32 同指数范围，不易溢出，尾数略粗 | **现代 LLM 训练与推理默认基准格式** |
+| **FP8 (E4M3/E5M2)** | `1+4+3` / `1+5+2` | `1 B` | Hopper/Blackwell 算力翻倍、显存减半 | H100/B200 高吞吐推理与低精度训练 |
+| **INT4 (W4A16)** | 4-bit 整数量化 + 分组缩放 | `0.5 B` | 权重显存再砍 4×，推理期片上反量化 | 单卡部署大模型、降低 Decode 带宽压力 |
+
+- **单位防坑**：① `1 GiB = 1024^3 B`（显存与操作系统常用），`1 GB = 10^9 B`（厂商标称带宽如 `3.35 TB/s` 用十进制）；② 网络带宽 `400 Gbps`（小 `b` 为 bit）折合 `50 GB/s`（大 `B` 为 Byte，除以 8）；③ **FLOP** 是计算总量（一次乘或加），**FLOPS**（带 `S`）是每秒吞吐速率；**延迟（Latency, ms）** 与 **吞吐（Throughput, tokens/s）** 是两个正交指标。
+- **Transformer 单层前向计算直觉**（隐藏维 $d$，序列长 $S$，Batch $B$，FFN 升维 $4d$ 或 SwiGLU 三矩阵 $\approx 8d^2$）：
+  - 线性投影（QKV + O 占 $4d^2$，MLP 占 $8d^2$）单层前向计算量约 $24 B S d^2$ FLOPs（即每个 Token 约 $2N_{\text{param}}$ FLOPs，训练前向+反向约 $6N_{\text{param}}$ FLOPs）；
+  - Self-Attention $QK^\top$ 与 $PV$ 合计 $4 B S^2 d$ FLOPs——短序列由线性层主导，超长序列（如 $S \gg 6d$）后 $O(S^2)$ 注意力反超成为算力大头。
 
 ## 2. 核心原理深挖
 

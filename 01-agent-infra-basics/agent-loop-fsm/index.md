@@ -7,13 +7,14 @@ stageEn: Core Loop
 stageOrder: 1
 order: 1
 prereqs: []
+crossPrereqs: [python-asyncio]
 status: todo
 deliverable: 不依赖框架手写显式状态机 ReAct 循环，支持步数/超时/死循环熔断与流式事件回调
 ---
 
 # Agent 循环与状态机
 
-> **核心定位**：所有 Agent 框架（Claude Code、LangGraph、OpenAI Agents SDK）剥掉外层语法糖后，底层都是同一个控制内核——一个由**显式有限状态机（Explicit FSM）**驱动的「编译上下文 → 推理决策 → 执行行动 → 观测归档 → 状态迁移」闭环。不借助黑盒框架亲手写出这个内核，才能真正掌控超时、取消、成本熔断与后续断点续跑。
+> **核心定位**：不同 Agent 框架的控制流实现各有取舍——既可以是极简的 `while` 工具循环（如 `mini-swe-agent`），也可以是消息驱动的 Actor 模型或工作流图（如 LangGraph）。本节选择用**显式有限状态机（Explicit FSM）**作为工程建模范式来亲手实现控制内核，原因在于它能最清晰地把「上下文编译 → 推理决策 → 行动执行 → 观测归档 → 状态迁移」边界显式化，从而以最小复杂度驾驭超时、取消、死循环熔断与后续断点续跑。
 
 ## 1. 为什么必须解决它？（第一性原理与真实痛点）
 

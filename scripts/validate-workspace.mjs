@@ -53,13 +53,13 @@ function visualZhWidth(str) {
   return width;
 }
 
-function validateStage(stageDirName) {
+function loadAndValidateStage(stageDirName) {
   const stagePath = path.join(ROOT, stageDirName);
   const errors = [];
   const warnings = [];
 
   if (!fs.existsSync(stagePath)) {
-    return { stageDirName, errors: [`缺少阶段目录: ${stageDirName}`], warnings, summary: null };
+    return { stageDirName, errors: [`缺少阶段目录: ${stageDirName}`], warnings, nodes: [], edgeCount: 0, rowShape: '' };
   }
 
   const nodeDirs = fs
@@ -93,6 +93,9 @@ function validateStage(stageDirName) {
     if (!Number.isInteger(fm.stageOrder) || fm.stageOrder < 1) nodeErrs.push('stageOrder 必须为正整数');
     if (!Number.isInteger(fm.order) || fm.order < 1) nodeErrs.push('order 必须为正整数');
     if (!Array.isArray(fm.prereqs)) nodeErrs.push('prereqs 必须为数组');
+    if (fm.crossPrereqs !== undefined && !Array.isArray(fm.crossPrereqs)) {
+      nodeErrs.push('crossPrereqs 必须为数组');
+    }
     if (FORBIDDEN_MANUAL_STATUSES.has(fm.status)) {
       nodeErrs.push(`禁止手动填写 status: "${fm.status}"`);
     } else if (!VALID_RAW_STATUSES.has(fm.status)) {
@@ -121,12 +124,18 @@ function validateStage(stageDirName) {
       continue;
     }
 
-    const rec = { ...fm, computedStatus: 'locked' };
+    const rec = {
+      ...fm,
+      stageId: stageDirName,
+      crossPrereqs: Array.isArray(fm.crossPrereqs) ? [...new Set(fm.crossPrereqs)] : [],
+      computedStatus: 'locked',
+      stageComputedStatus: 'locked',
+    };
     nodes.push(rec);
     byId.set(fm.id, rec);
   }
 
-  // Row width check (<= 4 per stageOrder) & edge checks
+  // Intra-stage row width check (<= 4 per stageOrder) & intra-stage edge checks (preserves showcase site contract)
   const rows = new Map();
   let edgeCount = 0;
   for (const n of nodes) {
@@ -135,7 +144,7 @@ function validateStage(stageDirName) {
       edgeCount += 1;
       const from = byId.get(p);
       if (!from) {
-        errors.push(`[${stageDirName}] 节点 "${n.id}" 引用不存在的前置 "${p}"`);
+        errors.push(`[${stageDirName}] 节点 "${n.id}" 的阶段内 prereqs 引用了本阶段不存在的 "${p}"（跨阶段前置请写进 crossPrereqs）`);
       } else {
         if (from.stageOrder > n.stageOrder) {
           warnings.push(`[${stageDirName}] 逆向跨行边: ${p}(row ${from.stageOrder}) -> ${n.id}(row ${n.stageOrder})`);
@@ -153,11 +162,11 @@ function validateStage(stageDirName) {
     }
   }
 
-  // Kahn topological sort & auto status derivation
+  // Intra-stage Kahn check
   const inDegree = new Map();
   const children = new Map();
   for (const n of nodes) {
-    inDegree.set(n.id, n.prereqs.length);
+    inDegree.set(n.id, n.prereqs.filter((p) => byId.has(p)).length);
     children.set(n.id, []);
   }
   for (const n of nodes) {
@@ -165,11 +174,7 @@ function validateStage(stageDirName) {
       if (children.has(p)) children.get(p).push(n.id);
     }
   }
-
-  const queue = [];
-  for (const n of nodes) {
-    if (inDegree.get(n.id) === 0) queue.push(n.id);
-  }
+  const queue = nodes.filter((n) => inDegree.get(n.id) === 0).map((n) => n.id);
   const topo = [];
   while (queue.length > 0) {
     const curr = queue.shift();
@@ -180,19 +185,8 @@ function validateStage(stageDirName) {
       if (rem === 0) queue.push(nxt);
     }
   }
-
   if (errors.length === 0 && topo.length !== nodes.length) {
-    errors.push(`[${stageDirName}] 检测到依赖环路（拓扑排序仅处理 ${topo.length}/${nodes.length} 节点）`);
-  }
-
-  if (errors.length === 0) {
-    for (const id of topo) {
-      const n = byId.get(id);
-      const ready = n.prereqs.every((p) => byId.get(p).computedStatus === 'mastered');
-      if (!ready) n.computedStatus = 'locked';
-      else if (n.status === 'todo') n.computedStatus = 'unlocked';
-      else n.computedStatus = n.status;
-    }
+    errors.push(`[${stageDirName}] 检测到阶段内依赖环路（拓扑排序仅处理 ${topo.length}/${nodes.length} 节点）`);
   }
 
   const rowShape = [...rows.entries()]
@@ -200,41 +194,115 @@ function validateStage(stageDirName) {
     .map(([, c]) => c)
     .join(' -> ');
 
-  const counts = {
-    mastered: nodes.filter((n) => n.computedStatus === 'mastered').length,
-    learning: nodes.filter((n) => n.computedStatus === 'learning').length,
-    unlocked: nodes.filter((n) => n.computedStatus === 'unlocked').length,
-    locked: nodes.filter((n) => n.computedStatus === 'locked').length,
-  };
+  return { stageDirName, errors, warnings, nodes, edgeCount, rowShape };
+}
 
-  return {
-    stageDirName,
-    errors,
-    warnings,
-    summary: { nodeCount: nodes.length, edgeCount, rowShape, counts },
-  };
+const stageResults = STAGE_DIRS.map(loadAndValidateStage);
+const globalErrors = [];
+const globalWarnings = [];
+const globalById = new Map();
+const allNodes = [];
+
+for (const res of stageResults) {
+  for (const n of res.nodes) {
+    if (globalById.has(n.id)) {
+      globalErrors.push(`[全局] 跨阶段重复节点 id: "${n.id}" (${globalById.get(n.id).stageId} vs ${n.stageId})`);
+    } else {
+      globalById.set(n.id, n);
+      allNodes.push(n);
+    }
+  }
+}
+
+// Validate crossPrereqs & build full global DAG
+let totalCrossEdges = 0;
+const gInDegree = new Map();
+const gChildren = new Map();
+for (const n of allNodes) {
+  gInDegree.set(n.id, 0);
+  gChildren.set(n.id, []);
+}
+
+for (const n of allNodes) {
+  const seenPrereqs = new Set();
+  for (const p of n.prereqs) {
+    if (globalById.has(p) && !seenPrereqs.has(p)) {
+      seenPrereqs.add(p);
+      gChildren.get(p).push(n.id);
+      gInDegree.set(n.id, gInDegree.get(n.id) + 1);
+    }
+  }
+  for (const cp of n.crossPrereqs) {
+    totalCrossEdges += 1;
+    const target = globalById.get(cp);
+    if (!target) {
+      globalErrors.push(`[${n.stageId}/${n.id}] crossPrereqs 引用了不存在的全局节点 "${cp}"`);
+    } else if (target.stageId === n.stageId) {
+      globalErrors.push(`[${n.stageId}/${n.id}] crossPrereqs 不应包含同阶段节点 "${cp}"（请改放 prereqs）`);
+    } else if (cp === n.id) {
+      globalErrors.push(`[${n.stageId}/${n.id}] crossPrereqs 存在自环`);
+    } else if (!seenPrereqs.has(cp)) {
+      seenPrereqs.add(cp);
+      gChildren.get(cp).push(n.id);
+      gInDegree.set(n.id, gInDegree.get(n.id) + 1);
+    }
+  }
+}
+
+// Global Kahn topological sort & global status derivation
+const gQueue = allNodes.filter((n) => gInDegree.get(n.id) === 0).map((n) => n.id);
+const gTopo = [];
+while (gQueue.length > 0) {
+  const curr = gQueue.shift();
+  gTopo.push(curr);
+  for (const nxt of gChildren.get(curr) ?? []) {
+    const rem = gInDegree.get(nxt) - 1;
+    gInDegree.set(nxt, rem);
+    if (rem === 0) gQueue.push(nxt);
+  }
+}
+
+if (globalErrors.length === 0 && gTopo.length !== allNodes.length) {
+  globalErrors.push(`[全局 DAG] 检测到跨阶段依赖环路（全局拓扑仅处理 ${gTopo.length}/${allNodes.length} 节点）`);
+} else {
+  for (const id of gTopo) {
+    const n = globalById.get(id);
+    const allDeps = [...n.prereqs, ...n.crossPrereqs].filter((p) => globalById.has(p));
+    const ready = allDeps.every((p) => globalById.get(p).computedStatus === 'mastered');
+    if (!ready) n.computedStatus = 'locked';
+    else if (n.status === 'todo') n.computedStatus = 'unlocked';
+    else n.computedStatus = n.status;
+  }
 }
 
 let totalNodes = 0;
-let totalEdges = 0;
-let totalErrors = 0;
-let totalWarnings = 0;
+let totalIntraEdges = 0;
+let totalErrors = globalErrors.length;
+let totalWarnings = globalWarnings.length;
 
-for (const dir of STAGE_DIRS) {
-  const res = validateStage(dir);
+for (const res of stageResults) {
   totalErrors += res.errors.length;
   totalWarnings += res.warnings.length;
-  if (res.summary) {
-    totalNodes += res.summary.nodeCount;
-    totalEdges += res.summary.edgeCount;
-    const { nodeCount, edgeCount, rowShape, counts } = res.summary;
-    console.log(
-      `[OK] ${dir}: ${nodeCount} 节点 / ${edgeCount} 边 / 层排布 [${rowShape}] (已掌握 ${counts.mastered}, 学习中 ${counts.learning}, 已解锁 ${counts.unlocked}, 未解锁 ${counts.locked})`
-    );
-  }
+  totalNodes += res.nodes.length;
+  totalIntraEdges += res.edgeCount;
+  const crossInStage = res.nodes.reduce((s, n) => s + n.crossPrereqs.length, 0);
+  const counts = {
+    mastered: res.nodes.filter((n) => n.computedStatus === 'mastered').length,
+    learning: res.nodes.filter((n) => n.computedStatus === 'learning').length,
+    unlocked: res.nodes.filter((n) => n.computedStatus === 'unlocked').length,
+    locked: res.nodes.filter((n) => n.computedStatus === 'locked').length,
+  };
+  console.log(
+    `[OK] ${res.stageDirName}: ${res.nodes.length} 节点 / ${res.edgeCount} 内边 + ${crossInStage} 跨边 / 层排布 [${res.rowShape}] (已掌握 ${counts.mastered}, 学习中 ${counts.learning}, 已解锁 ${counts.unlocked}, 未解锁 ${counts.locked})`
+  );
   for (const w of res.warnings) console.warn(`  [WARN] ${w}`);
   for (const e of res.errors) console.error(`  [ERR]  ${e}`);
 }
 
-console.log(`\n总计: ${STAGE_DIRS.length} 个阶段 / ${totalNodes} 个节点 / ${totalEdges} 条依赖边 / ${totalErrors} 错误 / ${totalWarnings} 警告`);
+for (const w of globalWarnings) console.warn(`  [WARN] ${w}`);
+for (const e of globalErrors) console.error(`  [ERR]  ${e}`);
+
+console.log(
+  `\n全局 DAG 总计: ${STAGE_DIRS.length} 阶段 / ${totalNodes} 节点 / ${totalIntraEdges} 阶段内边 + ${totalCrossEdges} 跨阶段边 = ${totalIntraEdges + totalCrossEdges} 总依赖边 / 全局拓扑 ${gTopo.length}/${totalNodes} / ${totalErrors} 错误 / ${totalWarnings} 警告`
+);
 if (totalErrors > 0) process.exit(1);

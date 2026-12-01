@@ -7,6 +7,7 @@ stageEn: Reliability & Orchestration
 stageOrder: 1
 order: 1
 prereqs: []
+crossPrereqs: [agent-loop-fsm, minimal-harness]
 status: todo
 deliverable: 用 SQLite WAL/Checkpoint 实现崩溃续跑与挂起审批，强杀进程重启后零重复调用已完成步骤
 ---
@@ -39,6 +40,11 @@ flowchart TD
     W3 --> EV["外部回调写入 APPROVAL_GRANTED"]
     EV --> S
 ```
+
+> **前置基础速览（分布式容错与数据库事务最小直觉）**：持久化执行直接复用数据库与分布式系统的三大基石——
+> 1. **WAL（Write-Ahead Logging，预写日志）**：先顺序追加不可变事件日志再更新内存/快照，崩溃后重放日志即可确定性还原状态；
+> 2. **At-least-once 与幂等键（Idempotency Key）**：网络超时下你无法分辨“对方没收到请求”还是“对方执行完但回包丢了”，因此引擎默认提供至少一次投递，必须靠 `(run_id, step_id)` 幂等键让下游副作用工具实现业务级 Exactly-once；
+> 3. **状态机确定性**：重放历史事件时，随机数、当前时间 `datetime.now()` 或外部 API 调用不能直接写在编排主逻辑里，必须封装为被日志记录的 Activity。
 
 ## 2. 核心原理深挖
 

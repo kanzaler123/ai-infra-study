@@ -11,6 +11,8 @@ export const STAGES = [
     shortLabel: '阶段 0',
     title: '共同基础',
     subtitle: 'Python 异步并发、Linux/容器隔离与 PyTorch/C++ 底层补课',
+    track: 'foundation',
+    trackLabel: '共同基础层',
     order: 0,
   },
   {
@@ -18,6 +20,8 @@ export const STAGES = [
     shortLabel: '阶段 1',
     title: 'Agent Infra 入门',
     subtitle: '显式状态机、Tool Calling、MCP 协议、工具网关、上下文编译与混合记忆',
+    track: 'agent',
+    trackLabel: 'Agent Infra 轨',
     order: 1,
   },
   {
@@ -25,13 +29,17 @@ export const STAGES = [
     shortLabel: '阶段 2',
     title: 'Agent Infra 进阶',
     subtitle: 'Durable 断点续跑、多 Agent 编排、安全沙箱与暖池、OTel 追踪与 Eval 门禁',
+    track: 'agent',
+    trackLabel: 'Agent Infra 轨',
     order: 2,
   },
   {
     id: '03-ai-infra-basics',
     shortLabel: '阶段 3',
     title: 'AI Infra 入门',
-    subtitle: 'GPU 架构、Roofline 算术、Triton 算子融合与单卡推理引擎',
+    subtitle: 'GPU/CUDA 模型、Roofline 算术、Triton 算子融合与单卡推理引擎',
+    track: 'ai',
+    trackLabel: 'AI Infra 轨',
     order: 3,
   },
   {
@@ -39,6 +47,8 @@ export const STAGES = [
     shortLabel: '阶段 4',
     title: 'AI Infra 进阶',
     subtitle: 'CUDA/FlashAttention、Chunked Prefill/量化/投机解码、分布式训练与 nsys/ncu',
+    track: 'ai',
+    trackLabel: 'AI Infra 轨',
     order: 4,
   },
   {
@@ -46,9 +56,76 @@ export const STAGES = [
     shortLabel: '阶段 5',
     title: '融合项目 / 实习准备',
     subtitle: 'Agentic Serving & 受限解码 & Agentic RL、简历级融合项目与实习面试冲刺',
+    track: 'convergence',
+    trackLabel: '跨方向融合层',
     order: 5,
   },
 ];
+
+export const WIDGET_REGISTRY = {
+  'gpu-architecture': {
+    id: 'gpu-memory-hierarchy',
+    title: 'GPU 存储层次与 Tiling 访存模拟器',
+    subtitle: '探索 Register / Shared Memory / L2 / HBM 带宽延迟差异与分块复用收益',
+  },
+  'roofline-arithmetic': {
+    id: 'roofline-calculator',
+    title: 'Roofline 交互式性能边界计算器',
+    subtitle: '实时调整算力、显存带宽与算术强度，观察理想屋顶、经验屋顶与拐点变化',
+  },
+  'paged-attention': {
+    id: 'kv-paged-simulator',
+    title: 'KV Cache 分页与 Prefix Cache 复用模拟器',
+    subtitle: '动态演练 BlockTable 映射、物理块分配回收、Copy-on-Write 与碎片率对比',
+  },
+  'agentic-prefix-kv': {
+    id: 'kv-paged-simulator',
+    title: 'Prefix Cache 多轮前缀复用模拟器',
+    subtitle: '动态演练多轮 Agent 共享系统提示词下的 KV 物理块引用计数与命中节省',
+  },
+  'continuous-batching': {
+    id: 'continuous-batching-sim',
+    title: 'Continuous Batching & Chunked Prefill 调度模拟器',
+    subtitle: '对比 Static Batching 与迭代级调度下的气泡浪费、TTFT 与 TPOT 表现',
+  },
+  'agent-loop-fsm': {
+    id: 'agent-runtime-sim',
+    title: 'Agent Runtime 状态机与容错步进模拟器',
+    subtitle: '逐步演练状态迁移、工具故障重试、上下文预算治理与 Checkpoint 恢复',
+  },
+  'durable-execution': {
+    id: 'agent-runtime-sim',
+    title: 'Durable Execution 崩溃恢复与零重复调用模拟器',
+    subtitle: '注入进程强杀故障，实时观察 WAL Checkpoint 如何跳过已完成步骤实现幂等续跑',
+  },
+};
+
+export const STUDIO_STATE_FILENAME = '.studio-state.json';
+
+export function readStudioState(workspaceRoot) {
+  const statePath = path.join(workspaceRoot, STUDIO_STATE_FILENAME);
+  if (!fs.existsSync(statePath)) return { quizPassed: {}, labVerified: {} };
+  try {
+    const parsed = JSON.parse(fs.readFileSync(statePath, 'utf8'));
+    return {
+      quizPassed: parsed.quizPassed && typeof parsed.quizPassed === 'object' ? parsed.quizPassed : {},
+      labVerified: parsed.labVerified && typeof parsed.labVerified === 'object' ? parsed.labVerified : {},
+    };
+  } catch {
+    return { quizPassed: {}, labVerified: {} };
+  }
+}
+
+export function writeStudioState(workspaceRoot, nextState) {
+  const statePath = path.join(workspaceRoot, STUDIO_STATE_FILENAME);
+  const payload = {
+    updatedAt: new Date().toISOString(),
+    quizPassed: nextState.quizPassed || {},
+    labVerified: nextState.labVerified || {},
+  };
+  fs.writeFileSync(statePath, JSON.stringify(payload, null, 2), 'utf8');
+  return payload;
+}
 
 export const STAGE_IDS = new Set(STAGES.map((s) => s.id));
 export const VALID_STATUSES = new Set(['todo', 'learning', 'mastered']);
@@ -268,7 +345,177 @@ export function renderMarkdown(workspaceRoot, markdown, { filePath = '', isPaper
     });
   }
 
+  // Wrap numbered H2 sections (## 1. .. ## 7.) into tier-aware semantic blocks for L1/L2/L3 progressive reading
+  const secMatches = [...html.matchAll(/<h2 id="sec-(\d+)"[^>]*>/gi)];
+  if (secMatches.length >= 4) {
+    const tierForSec = (num) => {
+      if (num === 1) return 'L1';
+      if (num === 4) return 'L3';
+      if (num === 5 || num === 7) return 'verify';
+      return 'L2';
+    };
+    const tierBadgeForSec = (num) => {
+      if (num === 1) return 'L1 · 概念入门';
+      if (num === 2) return 'L2 · 原理深挖';
+      if (num === 3) return 'L2 · 工程实战';
+      if (num === 4) return 'L3 · 源码与论文';
+      if (num === 5) return '验收 · 知识清单';
+      if (num === 6) return 'L2 · 动手实验';
+      if (num === 7) return '验收 · 过关自检';
+      return 'L2 · 扩展';
+    };
+
+    const intro = html.slice(0, secMatches[0].index);
+    const parts = [intro ? `<div class="lecture-intro">${intro}</div>` : ''];
+    for (let i = 0; i < secMatches.length; i += 1) {
+      const cur = secMatches[i];
+      const next = secMatches[i + 1];
+      const secNum = Number(cur[1]);
+      let chunk = html.slice(cur.index, next ? next.index : html.length);
+
+      // Extract plain heading text for collapsed summary bar
+      const h2TextMatch = chunk.match(/<h2[^>]*>([\s\S]*?)<\/h2>/i);
+      const secTitle = h2TextMatch ? h2TextMatch[1].replace(/<[^>]+>/g, '').trim() : `§${secNum}`;
+      const tier = tierForSec(secNum);
+      const badge = tierBadgeForSec(secNum);
+
+      // Tag quiz <details> inside §7 for interactive mastery tracking
+      if (secNum === 7) {
+        let qIdx = 0;
+        chunk = chunk.replace(/<details(\s|>)/gi, (m, after) => {
+          const out = `<details data-quiz-index="${qIdx}"${after}`;
+          qIdx += 1;
+          return out;
+        });
+      }
+
+      parts.push(
+        `<section class="lecture-sec" data-sec="${secNum}" data-tier="${tier}" data-sec-title="${escapeHtml(secTitle)}" data-tier-badge="${escapeHtml(badge)}">${chunk}</section>`
+      );
+    }
+    html = parts.join('\n');
+  }
+
   return html;
+}
+
+export function countQuizDetails(markdown) {
+  const sec7Idx = markdown.search(/^##\s+7\./m);
+  if (sec7Idx === -1) return 0;
+  const sec7 = markdown.slice(sec7Idx);
+  const matches = sec7.match(/<details\b/gi);
+  return matches ? matches.length : 0;
+}
+
+export function estimateReadingTime(markdown) {
+  const secSplit = markdown.split(/^##\s+(?=\d+\.)/m);
+  let l1Chars = 0;
+  let l2Chars = 0;
+  let l3Chars = 0;
+  for (const part of secSplit) {
+    const m = part.match(/^(\d+)\./);
+    if (!m) {
+      l1Chars += part.length;
+      continue;
+    }
+    const n = Number(m[1]);
+    if (n === 1 || n === 5 || n === 7) l1Chars += part.length;
+    else if (n === 4) l3Chars += part.length;
+    else l2Chars += part.length;
+  }
+  const l1Min = Math.max(15, Math.min(35, Math.round(l1Chars / 260 / 5) * 5 || 20));
+  const l2Min = Math.max(45, Math.min(180, Math.round((l2Chars / 180 + 35) / 15) * 15));
+  const l3Min = Math.max(30, Math.min(120, Math.round(l3Chars / 200 / 10) * 10 || 40));
+  return { l1Min, l2Min, l3Min };
+}
+
+function readNodeLabStatus(nodeDir) {
+  const statusPath = path.join(nodeDir, 'labs', '.lab-status.json');
+  if (!fs.existsSync(statusPath)) return null;
+  try {
+    const parsed = JSON.parse(fs.readFileSync(statusPath, 'utf8'));
+    if (typeof parsed.passed === 'number' && typeof parsed.total === 'number') {
+      return {
+        passed: parsed.passed,
+        total: parsed.total,
+        failed: Math.max(0, parsed.total - parsed.passed),
+        hardware: String(parsed.hardware || 'cpu'),
+        updatedAt: parsed.updatedAt || null,
+      };
+    }
+  } catch {
+    // ignore malformed status file
+  }
+  return null;
+}
+
+export function computeNodeMastery(node, { quizPassedIndices = [], labManualVerified = false } = {}) {
+  const checklistRatio = node.checklist.total > 0 ? node.checklist.checked / node.checklist.total : 1;
+  const quizTotal = node.quizCount || 0;
+  const quizDone = Math.min(quizTotal, quizPassedIndices.length);
+  const quizRatio = quizTotal > 0 ? quizDone / quizTotal : 1;
+
+  let labRatio = 0;
+  let labSummary = '尚未配置或运行 Lab';
+  if (node.labStatus && node.labStatus.total > 0) {
+    labRatio = node.labStatus.passed / node.labStatus.total;
+    labSummary = `自动测试 ${node.labStatus.passed}/${node.labStatus.total} 通过 (${node.labStatus.hardware})`;
+  } else if (labManualVerified) {
+    labRatio = 1;
+    labSummary = '已手动确认完成实验验收';
+  } else if (node.labs.length > 0) {
+    labRatio = 0.25;
+    labSummary = `已有 ${node.labs.length} 个实验文件，待运行测试`;
+  }
+
+  const paperCount = node.fusion?.paperCount || 0;
+  const papersDone = node.fusion?.papersDone || 0;
+  const hasNote = node.notes.length > 0;
+  let outputRatio = 0;
+  let outputSummary = '待沉淀个人笔记';
+  if (hasNote && (paperCount === 0 || papersDone > 0)) {
+    outputRatio = 1;
+    outputSummary = `笔记 ${node.notes.length} 篇${paperCount ? ` · 论文 ${papersDone}/${paperCount}` : ''}`;
+  } else if (hasNote) {
+    outputRatio = 0.7;
+    outputSummary = `笔记 ${node.notes.length} 篇（论文 ${papersDone}/${paperCount}）`;
+  } else if (paperCount > 0 && papersDone > 0) {
+    outputRatio = Math.min(0.8, papersDone / paperCount);
+    outputSummary = `论文已读 ${papersDone}/${paperCount}（待写笔记）`;
+  }
+
+  const checklistScore = Math.round(checklistRatio * 35);
+  const quizScore = Math.round(quizRatio * 25);
+  const labScore = Math.round(labRatio * 25);
+  const outputScore = Math.round(outputRatio * 15);
+  const score = Math.min(100, checklistScore + quizScore + labScore + outputScore);
+
+  const missing = [];
+  if (checklistRatio < 0.8 && node.checklist.total > 0) {
+    missing.push(`知识清单完成 ${node.checklist.checked}/${node.checklist.total}`);
+  }
+  if (quizRatio < 0.6 && quizTotal > 0) {
+    missing.push(`闭卷自检题通过 ${quizDone}/${quizTotal}`);
+  }
+  if (labRatio < 1) {
+    missing.push(labSummary);
+  }
+  if (outputRatio < 0.5) {
+    missing.push('建议在 notes/ 沉淀 1 篇个人总结或勾选相关论文');
+  }
+
+  return {
+    score,
+    threshold: 75,
+    ready: score >= 75,
+    missing,
+    breakdown: {
+      checklist: { weight: 35, score: checklistScore, done: node.checklist.checked, total: node.checklist.total },
+      quiz: { weight: 25, score: quizScore, done: quizDone, total: quizTotal },
+      lab: { weight: 25, score: labScore, summary: labSummary, verified: labRatio >= 1 },
+      output: { weight: 15, score: outputScore, summary: outputSummary },
+    },
+  };
 }
 
 export function renderCodeFile(content, filePath) {
@@ -396,14 +643,22 @@ function buildStageData(workspaceRoot, stageMeta) {
     const prereqs = Array.isArray(fm.prereqs)
       ? [...new Set(fm.prereqs.map((p) => String(p).trim()).filter(Boolean))]
       : [];
+    const crossPrereqs = Array.isArray(fm.crossPrereqs)
+      ? [...new Set(fm.crossPrereqs.map((p) => String(p).trim()).filter(Boolean))]
+      : [];
 
     const notes = listDirFiles(workspaceRoot, path.join(nodeDir, 'notes'), { onlyMarkdown: true });
     const labs = listDirFiles(workspaceRoot, path.join(nodeDir, 'labs'), { onlyMarkdown: false });
     const checklist = countCheckboxes(parsed.content);
+    const quizCount = countQuizDetails(parsed.content);
+    const estTime = estimateReadingTime(parsed.content);
+    const labStatus = readNodeLabStatus(nodeDir);
+    const widget = WIDGET_REGISTRY[id] || null;
 
     const record = {
       id,
       stageId: stageMeta.id,
+      track: stageMeta.track,
       dirName: dirEntry.name,
       indexLabel: '00',
       title: String(fm.title || id).trim(),
@@ -413,14 +668,27 @@ function buildStageData(workspaceRoot, stageMeta) {
       stageOrder: Number(fm.stageOrder || 1),
       order: Number(fm.order || 1),
       prereqs,
+      crossPrereqs,
       dependents: [],
+      crossDependents: [],
+      allPrereqs: [...prereqs, ...crossPrereqs],
+      allDependents: [],
+      unmetCrossPrereqs: [],
       rawStatus,
       computedStatus: 'locked',
+      stageComputedStatus: 'locked',
       deliverable: String(fm.deliverable || '').trim(),
       indexPath: `${stageMeta.id}/${dirEntry.name}/index.md`,
       notes,
       labs,
+      labStatus,
       checklist,
+      quizCount,
+      quizPassed: [],
+      labManualVerified: false,
+      estTime,
+      widget,
+      mastery: null,
     };
 
     rawNodes.push(record);
@@ -455,14 +723,15 @@ function buildStageData(workspaceRoot, stageMeta) {
 
   for (const id of topo) {
     const node = byId.get(id);
-    const allMastered = node.prereqs.every((p) => !byId.has(p) || byId.get(p).computedStatus === 'mastered');
+    const allMastered = node.prereqs.every((p) => !byId.has(p) || byId.get(p).stageComputedStatus === 'mastered');
     if (!allMastered) {
-      node.computedStatus = 'locked';
+      node.stageComputedStatus = 'locked';
     } else if (node.rawStatus === 'todo') {
-      node.computedStatus = 'unlocked';
+      node.stageComputedStatus = 'unlocked';
     } else {
-      node.computedStatus = node.rawStatus;
+      node.stageComputedStatus = node.rawStatus;
     }
+    node.computedStatus = node.stageComputedStatus;
   }
 
   const sortedNodes = [...rawNodes].sort((a, b) => {
@@ -724,6 +993,7 @@ export function parsePaperLibrary(markdown, validNodeIds) {
 
 export function buildWorkspaceSnapshot(workspaceRoot) {
   const stages = STAGES.map((s) => buildStageData(workspaceRoot, s));
+  const studioState = readStudioState(workspaceRoot);
   const papersDir = path.join(workspaceRoot, 'papers');
   const inboxDir = path.join(workspaceRoot, 'inbox');
   const papersReadmePath = path.join(papersDir, 'README.md');
@@ -737,12 +1007,90 @@ export function buildWorkspaceSnapshot(workspaceRoot) {
   const inboxNotes = listDirFiles(workspaceRoot, inboxDir, { onlyMarkdown: true, excludeNames: ['README.md'] });
 
   const nodeLookup = new Map();
+  const globalById = new Map();
+  const allNodes = [];
   for (const st of stages) {
     for (const n of st.nodes) {
-      nodeLookup.set(n.id, { stageId: st.id, stageShortLabel: st.shortLabel, title: n.title, indexLabel: n.indexLabel });
+      nodeLookup.set(n.id, {
+        stageId: st.id,
+        stageShortLabel: st.shortLabel,
+        stageTitle: st.title,
+        track: st.track,
+        title: n.title,
+        indexLabel: n.indexLabel,
+      });
+      globalById.set(n.id, n);
+      allNodes.push(n);
     }
   }
   const validNodeIds = new Set(nodeLookup.keys());
+
+  // Global cross-stage DAG resolution (Kahn topological sort across all 43 nodes)
+  const gInDeg = new Map();
+  const gChildren = new Map();
+  const gCrossChildren = new Map();
+  for (const n of allNodes) {
+    gInDeg.set(n.id, 0);
+    gChildren.set(n.id, []);
+    gCrossChildren.set(n.id, []);
+  }
+
+  const globalEdges = [];
+  for (const n of allNodes) {
+    const validCross = n.crossPrereqs.filter((cp) => globalById.has(cp) && globalById.get(cp).stageId !== n.stageId);
+    n.crossPrereqs = validCross;
+    n.allPrereqs = [...new Set([...n.prereqs, ...n.crossPrereqs])].filter((p) => globalById.has(p));
+
+    for (const p of n.allPrereqs) {
+      gChildren.get(p).push(n.id);
+      gInDeg.set(n.id, gInDeg.get(n.id) + 1);
+      const isCross = globalById.get(p).stageId !== n.stageId;
+      if (isCross) gCrossChildren.get(p).push(n.id);
+      globalEdges.push({
+        id: `${p}->${n.id}`,
+        from: p,
+        to: n.id,
+        fromStage: globalById.get(p).stageId,
+        toStage: n.stageId,
+        crossStage: isCross,
+      });
+    }
+  }
+
+  const gQueue = allNodes.filter((n) => gInDeg.get(n.id) === 0).map((n) => n.id);
+  const gTopo = [];
+  while (gQueue.length > 0) {
+    const curr = gQueue.shift();
+    gTopo.push(curr);
+    for (const nxt of gChildren.get(curr) ?? []) {
+      const rem = gInDeg.get(nxt) - 1;
+      gInDeg.set(nxt, rem);
+      if (rem === 0) gQueue.push(nxt);
+    }
+  }
+
+  for (const id of gTopo) {
+    const n = globalById.get(id);
+    const ready = n.allPrereqs.every((p) => globalById.get(p).computedStatus === 'mastered');
+    if (!ready) n.computedStatus = 'locked';
+    else if (n.rawStatus === 'todo') n.computedStatus = 'unlocked';
+    else n.computedStatus = n.rawStatus;
+  }
+
+  for (const n of allNodes) {
+    n.crossDependents = gCrossChildren.get(n.id) || [];
+    n.allDependents = [...new Set([...n.dependents, ...n.crossDependents])];
+    n.unmetCrossPrereqs = n.crossPrereqs
+      .map((cp) => globalById.get(cp))
+      .filter((p) => p && p.computedStatus !== 'mastered')
+      .map((p) => ({
+        id: p.id,
+        stageId: p.stageId,
+        stageShortLabel: nodeLookup.get(p.id)?.stageShortLabel || p.stageId,
+        title: p.title,
+        computedStatus: p.computedStatus,
+      }));
+  }
 
   const resources = parseGithubResources(githubRaw, validNodeIds);
   const papers = parsePaperLibrary(papersRaw, validNodeIds);
@@ -776,6 +1124,17 @@ export function buildWorkspaceSnapshot(workspaceRoot) {
         paperCount: nPapers.length,
         papersDone: nPapers.filter((p) => p.checked).length,
       };
+      const nodeKey = `${st.id}/${n.id}`;
+      const qPassed = Array.isArray(studioState.quizPassed[nodeKey])
+        ? [...new Set(studioState.quizPassed[nodeKey].map(Number).filter((x) => Number.isInteger(x) && x >= 0))]
+        : [];
+      n.quizPassed = qPassed;
+      n.labManualVerified = Boolean(studioState.labVerified[nodeKey]);
+      n.mastery = computeNodeMastery(n, {
+        quizPassedIndices: qPassed,
+        labManualVerified: n.labManualVerified,
+      });
+
       for (const r of nRes) stageResMap.set(r.id, r);
       for (const p of nPapers) stagePaperMap.set(p.paperIndex, p);
     }
@@ -787,6 +1146,16 @@ export function buildWorkspaceSnapshot(workspaceRoot) {
       paperCount: stagePapers.length,
       papersDone: stagePapers.filter((p) => p.checked).length,
     };
+    st.summary.counts = {
+      mastered: st.nodes.filter((n) => n.computedStatus === 'mastered').length,
+      learning: st.nodes.filter((n) => n.computedStatus === 'learning').length,
+      unlocked: st.nodes.filter((n) => n.computedStatus === 'unlocked').length,
+      locked: st.nodes.filter((n) => n.computedStatus === 'locked').length,
+    };
+    st.summary.labsVerified = st.nodes.filter((n) => n.mastery?.breakdown?.lab?.verified).length;
+    st.summary.avgMastery = st.nodes.length
+      ? Math.round(st.nodes.reduce((s, n) => s + (n.mastery?.score || 0), 0) / st.nodes.length)
+      : 0;
   }
 
   const totals = {
@@ -797,16 +1166,27 @@ export function buildWorkspaceSnapshot(workspaceRoot) {
     locked: stages.reduce((s, st) => s + st.summary.counts.locked, 0),
     notes: stages.reduce((s, st) => s + st.summary.totalNotes, 0),
     labs: stages.reduce((s, st) => s + st.summary.totalLabs, 0),
+    labsVerified: stages.reduce((s, st) => s + (st.summary.labsVerified || 0), 0),
+    widgets: allNodes.filter((n) => Boolean(n.widget)).length,
     checklistTotal: stages.reduce((s, st) => s + st.summary.checklistTotal, 0),
     checklistDone: stages.reduce((s, st) => s + st.summary.checklistDone, 0),
     fusedResources: resources.length,
     fusedPapers: papers.length,
+    totalEdges: globalEdges.length,
+    crossStageEdges: globalEdges.filter((e) => e.crossStage).length,
+    avgMastery: allNodes.length
+      ? Math.round(allNodes.reduce((s, n) => s + (n.mastery?.score || 0), 0) / allNodes.length)
+      : 0,
   };
 
   return {
     generatedAt: new Date().toISOString(),
     totals,
     stages,
+    globalDag: {
+      topoOrder: gTopo,
+      edges: globalEdges,
+    },
     fusion: {
       resources,
       papers,
@@ -821,6 +1201,67 @@ export function buildWorkspaceSnapshot(workspaceRoot) {
       readmePath: 'inbox/README.md',
       notes: inboxNotes,
     },
+  };
+}
+
+export function extractCheckboxesMap(markdown, kind = 'task') {
+  const result = {};
+  let idx = 0;
+  let inFence = false;
+  for (const line of String(markdown || '').split(/\r?\n/)) {
+    if (/^\s*```/.test(line)) {
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence) continue;
+    if (kind === 'paper') {
+      if (!line.trim().startsWith('|')) continue;
+      const m = line.match(/\|\s*`\[([ xX])\]`\s*\|\s*$/);
+      if (m) {
+        result[String(idx)] = m[1].toLowerCase() === 'x';
+        idx += 1;
+      }
+    } else {
+      const m = line.match(/^\s*[-*]\s+\[([ xX])\]\s+/);
+      if (m) {
+        result[String(idx)] = m[1].toLowerCase() === 'x';
+        idx += 1;
+      }
+    }
+  }
+  return result;
+}
+
+export function exportProgressSnapshot(workspaceRoot) {
+  const snapshot = buildWorkspaceSnapshot(workspaceRoot);
+  const studioState = readStudioState(workspaceRoot);
+  const statuses = {};
+  const checkboxes = {};
+
+  for (const st of snapshot.stages) {
+    for (const n of st.nodes) {
+      const key = `${st.id}/${n.id}`;
+      statuses[key] = n.rawStatus;
+      const absIdx = path.join(workspaceRoot, n.indexPath);
+      if (fs.existsSync(absIdx)) {
+        checkboxes[n.indexPath] = extractCheckboxesMap(fs.readFileSync(absIdx, 'utf8'), 'task');
+      }
+    }
+  }
+
+  const papersPath = path.join(workspaceRoot, 'papers', 'README.md');
+  if (fs.existsSync(papersPath)) {
+    checkboxes['papers/README.md'] = extractCheckboxesMap(fs.readFileSync(papersPath, 'utf8'), 'paper');
+  }
+
+  return {
+    schema: 'ai-infra-studio-progress-v2',
+    exportedAt: new Date().toISOString(),
+    source: 'local-workspace',
+    statuses,
+    checkboxes,
+    quizPassed: studioState.quizPassed || {},
+    labVerified: studioState.labVerified || {},
   };
 }
 
