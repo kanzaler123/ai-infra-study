@@ -16,6 +16,29 @@ deliverable: 沉淀 6 道高频系统设计（高并发推理网关/Agent 沙箱
 
 > **定位**：AI Infra / Agent Infra 实习面试最拉分的两道关，一是**现场口算显存、带宽与通信账本**，二是**30 分钟开放式系统设计白板推演**。把前 4 个阶段的底层机制压缩成随时脱口而出的**一页定量速算卡**与 **6 套高频系统设计模板**，临场就能从容控场。
 
+## 0. 5 分钟零基础直觉（生活类比 + 极简可跑玩具）
+
+- **一句话白话**：系统设计不是在白板上“凭感觉画几个方框”，而是像盖大楼前先算承重与造价——**定量速算（Back-of-the-Envelope）**让你在写第一行代码之前，用 4 个小学乘除法算出“要买几张显卡、显存装不装得下、每百万 Token 成本几毛钱”。
+- **生活类比（开奶茶店算账：冰箱容量 × 柜台速度 × 排队人数）**：
+  - **显存容量（HBM）= 店里冰柜大小**：冰柜先放完固定原料（模型权重），剩下的格子能摆多少杯半成品（KV Cache）决定了**最多同时服务多少并发客人**；
+  - **Roofline 临界批大小 = 做 1 杯和同时做 10 杯时间差不多**：从冷库搬一桶奶出来（读权重带宽耗时）最费工夫，一次顺手打 10 杯奶茶（Batch Decode）比打 1 杯几乎不慢，直到摇杯机（算力）也满载为止；
+  - **利特尔法则（Little's Law，$L=\lambda W$）**：如果每秒来 5 位客人（$\lambda=5\text{ QPS}$），每位客人平均等 4 秒取餐（$W=4\text{ s}$），店里同一时刻必然有 $5 \times 4 = 20$ 位客人正在等（$L=20$ 并发）——算清这个数，冰柜和收银台就不会拍脑袋估错数量级！
+- **极简可跑玩具（12 行纯 Python 30 秒口算 7B 模型单卡并发上限与 $/1M Tokens）**：
+
+```python
+# Qwen2.5-7B (BF16) on 1x RTX 4090 (24 GB): 一眼看清显存能扛几条 8K 上下文并发
+params_b, layers, n_kv, head_dim, seq_len = 7.6, 28, 4, 128, 8192
+weight_gb = params_b * 2                                      # BF16 每参数 2 字节 ≈ 15.2 GB
+kv_bytes_per_tok = 2 * layers * n_kv * head_dim * 2           # K 和 V 各一份 = 56 KB/tok
+kv_gb_per_seq = (kv_bytes_per_tok * seq_len) / (1024 ** 3)    # 8K 上下文 ≈ 0.43 GB/条
+usable_kv_gb = 24.0 * 0.85 - weight_gb                        # 留 15% 框架余量
+max_conc = int(usable_kv_gb // kv_gb_per_seq)
+usd_per_1m = (0.60 / (3600 * 300)) * 1e6                      # 假设 $0.60/hr 租卡、Goodput=300 tok/s
+print(f"权重={weight_gb:.1f}GB | 单条8K KV={kv_gb_per_seq:.2f}GB | 最大并发≈{max_conc} | 成本≈${usd_per_1m:.3f}/1M tok")
+```
+
+> 接下来进入 `§1` 与 `§2`，你将掌握完整的 1 页定量速算卡与 6 道大厂高频系统设计 5 步白板模板。
+
 ## 1. 为什么必须解决它？（第一性原理与真实痛点）
 
 绝大多数候选人在系统设计面挂掉，不是因为没听过 vLLM 或 Docker，而是犯了三个低级系统错误：
@@ -247,6 +270,8 @@ $$N_{\text{gpu}} = \frac{6\Psi D}{T_{\text{target}} \cdot F_{\text{peak}} \cdot 
 - [ ] 能为 70B/MoE 模型规划百卡训练 5D 并行策略，并给出千卡级 Agentic RL 训推解耦方案
 
 ## 6. 动手 Lab / 实战任务
+
+> **内置 Red→Green Kata 速跑（Tier 0 纯 CPU）**：先跑 `python scripts/run-labs.py --node infra-sys-design` 观察红灯（`TODO`），在 `labs/exercise.py` 实现 KV 显存并发、Roofline 临界批大小、Little's Law、ZeRO/TP 通信与集群成本估算器直到全绿，再用 `--mode bugs` 复现 MHA/GQA 8× 误算与 ZeRO-3 漏算故障（参考实现见 `labs/solution.py`）。
 
 ### Lab 1：亲手凝练 1 页《定量速算卡》并用脚本交叉核验
 - **执行步骤**：闭卷在 `./notes/back-of-envelope-cheatsheet.md` 写出不超过 1 页纸的速算卡片（推理显存/KV/TPOT、训练 $16\Psi$/ZeRO/PP/MFU、四级硬件带宽），然后用第 3 节 `infra_calc.py` 任选 3 组真实模型+显卡组合做口算 vs 程序校验。

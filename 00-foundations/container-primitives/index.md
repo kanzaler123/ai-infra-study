@@ -16,6 +16,42 @@ deliverable: 用 unshare/Docker 复现 PID/Net 隔离与 cgroups 内存/PIDs 限
 
 > **章节定位**：现代 Coding Agent / Deep Research Agent 必须现场执行 LLM 生成的任意 Python/Shell 代码——本质上是在你的机器上运行**完全不可信的敌对代码**。看穿“容器不是魔法虚拟机，而是 Linux 内核 `namespaces + cgroups v2 + capabilities + seccomp + OverlayFS` 的精密组合”，才能真正守住沙箱安全边界。
 
+## 0. 5 分钟零基础直觉（生活类比 + 极简可跑玩具）
+
+让 AI 直接在你电脑上执行自己写的代码，就像请一位陌生厨师进家做饭——你不希望他偷看卧室保险箱，也不希望他开着 100 个电磁炉把整栋楼电闸烧断。**Linux 容器根本不是一台新电脑，而是给同一个房子装上“两道门”**：
+
+- **Namespaces（毛玻璃隔间 = 管“看得见什么”）**：把厨师关进独立小厨房，里面只有一张菜单和一只锅；他往外看以为自己是房间里唯一的 1 号人物（`PID 1`），压根看不到你家卧室（宿主机文件/进程）和网线（`--network=none`）。
+- **cgroups v2（独立水电总闸 = 管“能用多少”）**：给他接上独立限流电表——内存一超过 `128 MB` 立刻局部跳闸（退出码 `137`），最多只允许雇 `32` 个帮手（防 Fork Bomb 塞爆），整栋房子丝毫不受波及。
+- **只读根 + 临时工作台（`--read-only` + `tmpfs`）**：厨房墙面全贴防涂鸦玻璃，只给他留一张 64 MB 一次性餐垫，做完饭一卷就扔。
+
+运行下面 16 行 Python 玩具，10 秒模拟一个“水电限额沙箱”如何瞬间拦住内存炸弹与路径越狱：
+
+```python
+import posixpath
+
+MEM_LIMIT_MB = 128
+used_mb = 0
+
+def alloc(mb: int) -> str:
+    global used_mb
+    if used_mb + mb > MEM_LIMIT_MB:
+        return f"触发 cgroup OOM 强杀! exit_code=137 (申请 {mb}MB 超出 {MEM_LIMIT_MB}MB)"
+    used_mb += mb
+    return f"分配成功，当前占用 {used_mb}/{MEM_LIMIT_MB} MB"
+
+def check_write(path: str) -> str:
+    clean = posixpath.normpath(path)  # 先折叠 ../ 再判界，防止路径穿越！
+    return "允许写入" if clean.startswith("/workspace/") else f"拒绝越界写入 ({clean}) -> EROFS"
+
+print(alloc(64), "|", alloc(100))
+print(check_write("/workspace/out.txt"), "|", check_write("/workspace/../etc/passwd"))
+```
+
+**进入本节前记住这 3 个词**：
+1. **Namespaces（视图隔离）**：让容器里的程序以为自己独占进程号、网卡和目录，实则仍是宿主机上的普通进程。
+2. **cgroups v2（资源硬限额）**：锁死内存（`memory.max`）、进程数（`pids.max`）和 CPU 配额（`cpu.max`），超额局部绞杀不连坐宿主机。
+3. **纵深防御（去特权 + 只读根）**：`--cap-drop=ALL` + `--read-only` + `seccomp` 系统调用过滤，即便代码有恶意也无从逃逸。
+
 ## 1. 为什么必须解决它？（第一性原理与真实痛点）
 
 把 LLM 生成的代码直接用 `subprocess.run(["python", "-c", code])` 在宿主机跑，等于把整台机器的钥匙交给了随机概率分布。没有内核级隔离与限额，只需几行代码就能制造四类毁灭性事故：
@@ -255,6 +291,8 @@ if __name__ == "__main__":
 - [ ] 能清晰对比加固容器、gVisor 与 Firecracker MicroVM 的隔离强度、启动延迟与 GPU 支持权衡
 
 ## 6. 单卡 / 本地动手 Lab（写进 ./labs/）
+
+> **快速上手 TDD Kata（纯 Python 跨平台可跑，无需 Docker/root）**：打开 [`./labs/exercise.py`](./labs/exercise.py) 动手实现 `CgroupEnforcer`（精确模拟 `137`/`124`/`EAGAIN` 限额与 CFS CPU 节流）、`PidNamespace`（含 PID 1 信号免疫）与 `validate_mount_path` 路径越狱防护，运行 `python scripts/run-labs.py --node container-primitives` 验证通关；运行 `--mode bugs` 可直观看见忘禁 Swap、PID 1 拒退与 `../` 越界陷阱（详见 [`./labs/README.md`](./labs/README.md)）。
 
 ### Lab 1：不用 Docker，用 `unshare` 徒手体验内核命名空间隔离
 - **目标文件**：`./labs/unshare_notes.md`（记录命令输出与对比表格）

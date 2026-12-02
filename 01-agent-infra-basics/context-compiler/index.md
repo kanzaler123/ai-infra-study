@@ -16,6 +16,36 @@ deliverable: 实现可控 Token 预算的 ContextCompiler，支持大输出外�
 
 > **核心定位**：Context Window 不是廉价无限的硬盘，而是 Agent 最昂贵、最稀缺的**「L1 工作内存」**。多轮工具调用极易诱发上下文膨胀、注意力退化（Context Rot）和 KV Cache 雪崩。将原始事件日志与每次发给 LLM 的 `messages` 彻底拆分为**「存储层 vs 编译视图层」**，并用编译器思维精确治理 Token 预算与前缀稳定性，是把 Agent 延迟、成本与准确率同时拉上正轨的核心工程。
 
+## 0. 5 分钟零基础直觉（生活类比 + 极简可跑玩具）
+
+- **一句话大白话本质**：大模型的上下文窗口就像一张很贵的小书桌，不能把 3000 行日志和每轮废话全堆上去，而是要像整理桌面一样“固定手册放最左、大厚资料存抽屉留编号、易变便签放最右”。
+- **生活类比**：你去窗口办业务，如果每次补交 1 页材料都要把前面 20 页封面重写一遍（比如首页印了每秒变化的钟表时间），审核员就得从第 1 页重新逐字审一遍（缓存全失效）；如果前面 20 页纹丝不动、只把新便签贴在最后，审核员扫一眼最后 1 页就能秒过！
+- **极简可跑玩具（16 行体验“大日志外置句柄 + 静态前缀不失效”）**：
+
+```python
+import hashlib
+
+artifacts = {}
+def externalize(text: str, limit: int = 40) -> str:
+    if len(text) <= limit:
+        return text
+    h = "art_" + hashlib.sha256(text.encode()).hexdigest()[:8]
+    artifacts[h] = text
+    return f"[已外置 {h}, 共{len(text)}字, 预览='{text[:20]}...']"
+
+sys_rule = "你是严谨的排障助手（绝不放动态时间戳）"
+h1 = hashlib.sha256(sys_rule.encode()).hexdigest()[:10]
+big_log = "ERROR: OOM at line 180\n" * 50
+compact = externalize(big_log)
+h2 = hashlib.sha256(sys_rule.encode()).hexdigest()[:10]
+print(f"前缀稳定={h1 == h2}, 压缩后={compact}, 可找回原长={len(artifacts[list(artifacts)[0]])}")
+```
+
+- **进入本节前记住这 3 个词**：
+  1. **存储与视图分离**：完整历史只追加存盘，每次发给模型的是按预算现算的裁剪投影，绝不原地删改原始记录。
+  2. **前缀缓存稳定（Prefix Stability）**：把不变的系统规则放最前、动态时间或检索片段放最后，推理引擎就能直接复用 80%+ 历史算力。
+  3. **大输出外置句柄（Artifact Handle）**：超长日志先落盘只留“编号 + 预览”，需要看哪几行再让模型按编号切片来翻。
+
 ## 1. 为什么必须解决它？（第一性原理与真实痛点）
 
 把所有对话与工具返回值无脑 `messages.append(...)` 塞进模型，在线上很快会撞上四堵墙：
@@ -293,6 +323,8 @@ if __name__ == "__main__":
 - [ ] 理解 Context Rot（注意力稀释）与上下文长度之间的非单调关系，知道何时该外置或重置上下文
 
 ## 6. 本地动手 Lab（写进 `./labs/`）
+
+> **Kata 快速开练（红→绿 TDD）**：打开 `./labs/exercise.py` 补全 `# TODO(Kata)`，运行 `python scripts/run-labs.py --node context-compiler` 验证（参考实现 `--mode solution --no-record`，故障演练 `--mode bugs`）。
 
 ### Lab 1：真实 Tokenizer 预算编译器与 Prefix Cache 复用率实测
 1. 在 `./labs/test_context_compiler.py` 中接入 `tiktoken`（或你本地模型对应的 HuggingFace `AutoTokenizer`），实现支持 16-token 块对齐统计的 `ContextCompiler`。

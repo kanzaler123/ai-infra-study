@@ -7,7 +7,7 @@ stageEn: Systems & Async
 stageOrder: 1
 order: 3
 prereqs: []
-crossPrereqs: []
+crossPrereqs: [computer-bits-mem, cpu-gpu-mental]
 status: todo
 deliverable: 复现矩阵行/列遍历与分块 GEMM 基准实验，结合 64B Cache Line 量化解释性能差异
 ---
@@ -15,6 +15,40 @@ deliverable: 复现矩阵行/列遍历与分块 GEMM 基准实验，结合 64B C
 # C++ 内存布局与缓存
 
 > **章节定位**：PyTorch/NumPy 帮我们隐藏了内存地址，但到了 AI Infra 核心战场——理解 `Stride`、写 Triton/CUDA 算子、做 Shared Memory Tiling 与 Global Memory Coalescing 时，底层遵循的完全是同一套物理法则：**存储器层次结构与局部性原理**。本章用最小够用的 C++ 子集把这层窗户纸彻底捅破。
+
+## 0. 5 分钟零基础直觉（生活类比 + 极简可跑玩具）
+
+想象你在厨房做菜（**CPU 算力极快**），但大冰柜在楼下地下室（**主存 DRAM 很慢**），你手边只有一块很小的料理台（**L1 缓存极快但很小**），而且每次下楼必须**一整箱搬 16 颗土豆**上来（**64 字节缓存行 Cache Line** = 16 个 `float32`）：
+
+- **按行读矩阵（顺手拿同一箱）**：你下楼搬一箱 16 颗土豆上来，顺着切完这 16 颗才再下一次楼——搬运次数缩减到 **1/16**！
+- **按列读矩阵（跨箱挑着拿）**：第 1 箱只切 1 颗就扔掉，再跑下楼搬第 100 箱切 1 颗……**93.75% 的搬运全是白干**，大厨 99% 的时间都耗在跑楼梯上。
+- **分块计算（Tiling）**：既然料理台放不下整间冰柜，就把大矩阵切成刚好放进料理台的小方块，在手边反复用完再换下一块。
+
+运行下面 16 行 Python 玩具，10 秒算出按行扫 vs 按列扫需要“跑多少次地下室”：
+
+```python
+LINE_FLOATS = 16  # 一条 64B Cache Line 一次搬 16 个 float32
+rows, cols = 64, 64
+
+def count_loads(order: str) -> int:
+    last_line, misses = -1, 0
+    coords = ((r, c) for r in range(rows) for c in range(cols)) if order == "row" \
+        else ((r, c) for c in range(cols) for r in range(rows))
+    for r, c in coords:
+        flat_idx = r * cols + c           # 二维矩阵在内存里本质是一维长条
+        cache_line = flat_idx // LINE_FLOATS
+        if cache_line != last_line:       # 换了新箱子 -> 触发一次缓存未命中
+            misses += 1
+            last_line = cache_line
+    return misses
+
+print(f"按行扫描 Miss: {count_loads('row'):4d} 次 | 按列扫描 Miss: {count_loads('col'):4d} 次")
+```
+
+**进入本节前记住这 3 个词**：
+1. **缓存行（64B Cache Line）**：CPU 每次从内存搬数据的最小打包单位（16 个 `float32`），顺着读才能吃满带宽。
+2. **步长（Stride）**：二维/多维张量压扁成一维内存时，每一维跳一格要跨过多少元素；末尾维步长为 `1` 才是连续内存。
+3. **分块（Tiling）**：把大矩阵切成能塞进高速缓存的小块反复算，让一次慢速搬运支撑 $B$ 倍计算量（CPU 缓存与 GPU Shared Memory 通用铁律）。
 
 ## 1. 为什么必须解决它？（第一性原理与真实痛点）
 
@@ -298,6 +332,8 @@ int main() {
 - [ ] 能清晰阐述 CPU Cache Tiling 与后续 GPU Shared Memory Tiling 的数学与访存同构性
 
 ## 6. 单卡 / 本地动手 Lab（写进 ./labs/）
+
+> **快速上手 TDD Kata（纯 Python 零编译器依赖，跨平台可跑）**：打开 [`./labs/exercise.py`](./labs/exercise.py) 动手实现 64B Cache Line 组相联模拟器、张量 Stride 偏移计算、2D 分块 GEMM 缓存命中率评估与伪共享（False Sharing）检测器，运行 `python scripts/run-labs.py --node cpp-memory-cache` 验证通关；运行 `--mode bugs` 可直观看见 2 的幂次步长冲突失效与伪共享陷阱（详见 [`./labs/README.md`](./labs/README.md)）。
 
 ### Lab 1：行/列遍历、冲突失效与硬件性能计数器实测
 - **目标文件**：`./labs/cache_stride_lab.cpp` 与 `./labs/cache_report.md`

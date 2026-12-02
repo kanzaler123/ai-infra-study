@@ -16,6 +16,33 @@ deliverable: 搭出 20~30 题自动化 Eval Harness，输出 pass@1 / pass^3 / �
 
 > **把概率型 Agent 关进现代软件工程的 CI/CD 笼子**：没有自动化评测的 Agent 开发就是“玄学调参”——你花一下午改了三行 System Prompt 修好了老板反馈的 Case A，却毫无察觉地悄悄弄坏了五个旧场景，直到用户投诉才惊觉退化。**Eval Harness + CI 回归门禁**是 Agent Infra 闭环的最后一块拼图：它把前一节沉淀的真实失败轨迹、加固隔离沙箱与确定性终态校验整合起来，让每一次改 Prompt、换模型、改压缩策略都必须过数据关才能合并上线。
 
+## 0. 5 分钟零基础直觉（生活类比 + 极简可跑玩具）
+
+- **一句话大白话本质**：大模型有随机性，手跑一次对了不代表上线能稳；把核心题和安全红线做成自动化考场，每题连考 $k$ 遍算稳定性（`pass^k`），只要退化超红线就由 CI 一票否决禁止合并。
+- **生活类比**：招一名射击选手上场比赛，打 3 枪只要中 1 枪（`pass@3`）看起来很容易达到 98%，但如果任务要求连中 3 枪零脱靶（`pass^3`），单枪命中率 75% 的选手连稳概率只剩 $0.75^3 \approx 42\%$！CI 门禁就是赛前硬考场：既查靶纸真中没中（L1 环境终态），又查有没有违规越线（L2 安全红线），退步就卡住不准上场。
+- **极简可跑玩具（16 行体验“`pass@3` 幻觉 vs `pass^3` 真实稳定度 + CI 门禁阻断”）**：
+
+```python
+import math
+
+def pass_at_k(n: int, c: int, k: int) -> float:
+    return 1.0 if n - c < k else 1.0 - math.comb(n - c, k) / math.comb(n, k)
+
+def pass_pow_k(n: int, c: int, k: int) -> float:
+    return (c / n) ** k
+
+base_pow3 = pass_pow_k(n=3, c=3, k=3) * 100   # 基线: 3/3 全稳 = 100%
+cand_at3  = pass_at_k(n=3, c=2, k=3) * 100    # 候选: 2/3 成功 -> pass@3 仍是 100%!
+cand_pow3 = pass_pow_k(n=3, c=2, k=3) * 100   # 但连稳 3 次 pass^3 暴跌到 29.6%!
+blocked = (base_pow3 - cand_pow3) > 5.0
+print(f"候选 pass@3={cand_at3:.1f}% (看起来很美) vs pass^3={cand_pow3:.1f}% -> CI阻断={blocked}")
+```
+
+- **进入本节前记住这 3 个词**：
+  1. **`pass@k` vs `pass^k`**：前者衡量“试 $k$ 次至少成一次”的能力上限，后者衡量“连续 $k$ 次全稳”的生产可靠性，缺一不可。
+  2. **L1 终态优先（Outcome Grading）**：能跑隐藏单元测试或核对数据库最终状态，就绝不只看模型嘴上说得有多像。
+  3. **多维 CI 回归门禁**：同时卡死 `pass^k` 退化幅度、安全违例零容忍、以及 P95 延迟与单题成本涨幅，超线直接返回非零码阻断合入。
+
 ## 1. 为什么必须解决它？（第一性原理与真实痛点）
 
 与传统确定性软件的单元测试不同，Agent 评测面临三类独特的工程痛点：
@@ -348,6 +375,8 @@ if __name__ == "__main__":
 - [ ] 能设计 CI 回归门禁脚本（锁定解码配置、安全零容忍、多维退化阈值返回非零退出码阻断合并）
 
 ## 6. 本地动手 Lab（写进 ./labs/）
+
+> **Kata 快速开练（红→绿 TDD）**：打开 `./labs/exercise.py` 补全 `# TODO(Kata)`，运行 `python scripts/run-labs.py --node eval-harness-ci` 验证（参考实现 `--mode solution --no-record`，故障演练 `--mode bugs`）。
 
 ### Lab 1：搭建接入安全沙箱的 20~30 题并发 Eval Harness
 1. 在 `./labs/eval_suite/` 下准备 **20~30 道**可自动判分的真实任务（例如 15 道 Python 代码修复/数据分析题 + 5 道工具调用故障边界题 + 5 道 Prompt Injection 安全红队题），将 `AsyncEvalHarness` 与前面章节的 `DockerSandboxManager` / `WarmPoolManager` 打通：每道代码题在独立沙箱内运行隐藏 `pytest` 判定 L1 终态。

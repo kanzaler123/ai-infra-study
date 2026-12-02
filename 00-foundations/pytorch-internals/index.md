@@ -7,7 +7,7 @@ stageEn: Protocols & Isolation
 stageOrder: 2
 order: 3
 prereqs: [cpp-memory-cache]
-crossPrereqs: []
+crossPrereqs: [mini-llm-train-gen]
 status: todo
 deliverable: 实测同步/异步 CUDA 计时偏差，并用脚本验证 Stride 零拷贝视图与 Caching Allocator 行为
 ---
@@ -15,6 +15,35 @@ deliverable: 实测同步/异步 CUDA 计时偏差，并用脚本验证 Stride �
 # PyTorch 底层与异步执行
 
 > **章节定位**：会用 PyTorch 写 Transformer 只是算法入口；AI Infra 要求你一眼穿透 `torch.Tensor` 表面，看到底层的 **`TensorImpl`/`Storage`/`Stride` 内存视图、C++ ATen Dispatcher、CUDA Stream 异步生产者-消费者队列**，以及 **`CUDACachingAllocator` 显存池机制**。
+
+## 0. 5 分钟零基础直觉（生活类比 + 极简可跑玩具）
+
+用 PyTorch 跑 GPU 算子时，有两个最容易让人一头雾水的现象：“为什么转置这么快？”和“为什么我测出来 GPU 只需要 0.01 毫秒？”。用两个生活场景秒懂：
+
+- **零拷贝视图（`Storage` + `Stride` = 同一本书换两张目录）**：你在显存里存了一块 100 MB 的数字（**`Storage`**）。调用 `x.transpose(0, 1)` 时，PyTorch 根本**没挪动一个字节**，只是在索引目录（**`Stride`**）上改了两行“跳行规则”——瞬间完成、零新增显存！
+- **CPU-GPU 异步发射（前台点单 vs 后厨炒菜）**：你在 Python 里写 `c = a @ b` 时，CPU 就像前台服务员把小票放进出菜口（**CUDA Stream 队列**）就立刻转身接下一单了，后厨（GPU）其实刚点火！如果你拿普通秒表 `time.perf_counter()` 掐时间，测的只是“递小票的 0.02 毫秒”，而不是“炒好菜的 3 毫秒”——想测真时间必须喊一声 `torch.cuda.synchronize()` 等菜上齐。
+- **显存池（`CUDACachingAllocator` = 自备周转箱）**：`del x` 后 `nvidia-smi` 显存不降不是泄漏，而是 PyTorch 怕频繁找显卡要箱子太慢，把空箱子先留自己仓库里方便下次微秒级复用。
+
+运行下面 14 行极简 PyTorch 玩具（纯 CPU 也能跑），亲眼验证 `transpose` 真的零字节拷贝：
+
+```python
+import torch
+
+x = torch.arange(12).reshape(3, 4)
+x_t = x.transpose(0, 1)  # 只改 stride，不搬数据！
+
+print("原矩阵 stride:", x.stride(), "首地址:", hex(x.data_ptr()))
+print("转置后 stride:", x_t.stride(), "首地址:", hex(x_t.data_ptr()))
+print("共享同一块物理内存?", x.data_ptr() == x_t.data_ptr())  # True!
+
+x_t[0, 1] = 999          # 改转置视图，原张量跟着变，彻底证明零拷贝
+print("改 x_t[0,1] 后原矩阵 x[1,0] =", x[1, 0].item())
+```
+
+**进入本节前记住这 3 个词**：
+1. **视图与步长（View & Stride）**：`transpose`/`slice`/`expand`/`view` 只改元数据不拷显存；不连续时调 `view` 会报错提醒，调 `reshape` 则可能偷偷拷一份。
+2. **异步发射与同步点（Async Stream & Sync）**：CPU 往 CUDA 队列扔完任务就跑；`loss.item()` 会强迫 CPU 干等 GPU 排空队列，在循环里乱用会让显卡利用率暴跌。
+3. **显存池（Allocated vs Reserved）**：`allocated` 是活张量真占用的，`reserved` 是 PyTorch 缓存池握在手里的，绝不要在训练循环里乱调 `empty_cache()`。
 
 ## 1. 为什么必须解决它？（第一性原理与真实痛点）
 
@@ -326,6 +355,8 @@ if __name__ == "__main__":
 - [ ] 理解 `CUDACachingAllocator` 的 `allocated` / `reserved` / `nvidia-smi` 三组数字差异与 `expandable_segments:True` 原理
 
 ## 6. 单卡 / 本地动手 Lab（写进 ./labs/）
+
+> **快速上手 TDD Kata（CPU / 单卡 GPU 双适配）**：先打开 [`./labs/exercise.py`](./labs/exercise.py) 补全零拷贝 Stride 检查、精度字节/GiB 换算、Transformer 算力拐点与地址偏移公式，再运行 `python scripts/run-labs.py --node pytorch-internals` 从 RED 跑成 GREEN；运行 `--mode bugs` 可复现异步假计时与非连续 `view()` / `expand()` 陷阱，有 GPU 时还可运行 `python ./labs/benchmark.py` 实测真实 TFLOPS（详见 [`./labs/README.md`](./labs/README.md)）。
 
 ### Lab 1：Stride 零拷贝验证、同步计时偏差与实测 TFLOPS
 - **目标文件**：`./labs/stride_and_timing.py`

@@ -1,6 +1,16 @@
+import importlib
+import os
+import sys
 import unittest
+from pathlib import Path
 
-from starter import HardwareSpec, gemm_arithmetic_intensity, predict_roofline
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+TARGET = os.environ.get("LAB_TARGET", "exercise")
+mod = importlib.import_module(TARGET)
+
+HardwareSpec = mod.HardwareSpec
+gemm_arithmetic_intensity = mod.gemm_arithmetic_intensity
+predict_roofline = mod.predict_roofline
 
 
 class TestRooflineArithmetic(unittest.TestCase):
@@ -25,8 +35,20 @@ class TestRooflineArithmetic(unittest.TestCase):
     def test_empirical_discount_scales_roof_and_ridge(self):
         ideal = HardwareSpec("A100", 312.0, 2.04)
         emp = HardwareSpec("A100-emp", 312.0, 2.04, compute_eff=0.80, bw_eff=0.85)
+        self.assertAlmostEqual(emp.effective_peak_tflops, 312.0 * 0.80, places=3)
+        self.assertAlmostEqual(emp.effective_bw_tb_s, 2.04 * 0.85, places=4)
         self.assertLess(emp.effective_peak_tflops, ideal.effective_peak_tflops)
         self.assertLess(emp.ridge_point, ideal.ridge_point)
+
+    def test_balanced_band_and_quantization_boost(self):
+        h100 = HardwareSpec("H100", 989.0, 3.35)
+        pred_bal = predict_roofline(h100, h100.ridge_point)
+        self.assertEqual(pred_bal["regime"], "balanced")
+        self.assertAlmostEqual(pred_bal["attainable_tflops"], 989.0, places=3)
+
+        ai_bf16 = gemm_arithmetic_intensity(16, 4096, 4096, elem_bytes=2.0)
+        ai_int4 = gemm_arithmetic_intensity(16, 4096, 4096, elem_bytes=0.5)
+        self.assertAlmostEqual(ai_int4 / ai_bf16, 4.0, places=6)
 
 
 if __name__ == "__main__":

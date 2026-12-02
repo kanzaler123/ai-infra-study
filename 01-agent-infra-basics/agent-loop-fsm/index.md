@@ -16,6 +16,35 @@ deliverable: 不依赖框架手写显式状态机 ReAct 循环，支持步数/�
 
 > **核心定位**：不同 Agent 框架的控制流实现各有取舍——既可以是极简的 `while` 工具循环（如 `mini-swe-agent`），也可以是消息驱动的 Actor 模型或工作流图（如 LangGraph）。本节选择用**显式有限状态机（Explicit FSM）**作为工程建模范式来亲手实现控制内核，原因在于它能最清晰地把「上下文编译 → 推理决策 → 行动执行 → 观测归档 → 状态迁移」边界显式化，从而以最小复杂度驾驭超时、取消、死循环熔断与后续断点续跑。
 
+## 0. 5 分钟零基础直觉（生活类比 + 极简可跑玩具）
+
+- **一句话大白话本质**：把大模型“边想边调工具”的过程，从容易失控烧钱的裸 `while True`，变成每个阶段都有明确路标和刹车闸的交通红绿灯。
+- **生活类比**：把实习生派去修电表却只说“修好为止”，他可能对着一把打不开的锁反复拧 50 次；显式状态机就像给他一张带打卡格的工单（`接单 → 查表 → 拧螺丝 → 看读数 → 完工/上报`），同一把锁拧 3 次打不开就强制停手并上报，绝不原地死磕。
+- **极简可跑玩具（16 行体验“为什么需要状态机 + 死循环刹车”）**：
+
+```python
+state, step, recent = "INIT", 0, []
+fake_llm = lambda s: ("read", "missing.cfg") if s < 5 else ("done", "ok")
+
+while step < 8:
+    step += 1
+    state = "THINKING"
+    action, arg = fake_llm(step)
+    if action == "done":
+        state = "COMPLETED"; break
+    state = "ACTING"
+    recent.append(f"{action}:{arg}")
+    if len(recent) >= 3 and len(set(recent[-3:])) == 1:
+        state = "FAILED (spin_loop_breaker)"; break
+    state = "OBSERVING"  # 模拟把工具报错回灌给下一轮
+print(f"终态={state}, 实际步数={step}, 最近调用={recent}")
+```
+
+- **进入本节前记住这 3 个词**：
+  1. **显式状态机（Explicit FSM）**：把“正在想 / 正在调工具 / 看结果 / 已失败”变成明确的状态变量，而不是藏在多层 `if` 嵌套里。
+  2. **死循环熔断（Spin-Loop Breaker）**：连续多次用相同参数撞同一个错时果断刹车，止住二次方飙升的 Token 账单。
+  3. **可恢复观测（Observation）**：普通工具报错不要直接让程序崩溃，而是打包成文字告诉模型，让它下一轮自己改参数。
+
 ## 1. 为什么必须解决它？（第一性原理与真实痛点）
 
 很多初学者写 Agent 的第一版代码往往是一个裸 `while True:` 循环或递归函数，在 Demo 里跑两轮似乎没问题，一进入真实生产就会集中暴露四类致命故障：
@@ -316,6 +345,8 @@ $$(s_{t+1}, e_t) = \delta\!\left(s_t,\; \pi_{\theta}(\text{Compile}(H_t)),\; \te
 - [ ] 掌握 `asyncio.timeout`、`asyncio.TaskGroup` 与 `asyncio.CancelledError` 的正确传播与清理机制，杜绝孤儿协程
 
 ## 6. 本地动手 Lab（写进 `./labs/`）
+
+> **Kata 快速开练（红→绿 TDD）**：打开 `./labs/exercise.py` 补全 `# TODO(Kata)`，运行 `python scripts/run-labs.py --node agent-loop-fsm` 验证（参考实现 `--mode solution --no-record`，故障演练 `--mode bugs`）。
 
 ### Lab 1：零框架手写显式 FSM Agent Loop（接入真实模型）
 1. 在 `./labs/fsm_loop.py` 中，仅依赖 `asyncio` + `httpx`（不引入 LangChain/LangGraph/OpenAI SDK），将上面骨架中的 `mock_llm` 替换为向本地 vLLM/Ollama 或云端 OpenAI 兼容接口发送真实请求的异步函数。

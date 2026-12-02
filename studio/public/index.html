@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="./vendor/katex/katex.min.css" />
   <link id="hljs-theme-link" rel="stylesheet" href="./vendor/hljs-styles/github.min.css" />
   <link rel="stylesheet" href="./styles.css" />
+  <link rel="stylesheet" href="./widgets-extra.css" />
 </head>
 <body>
   <div class="app-shell">
@@ -34,18 +35,33 @@
       </button>
 
       <div class="sidebar__section sidebar__section--stages">
-        <div class="sidebar__label">学习拓扑地图（全局 & 分阶段）</div>
+        <div class="sidebar__label">学习拓扑地图（0→100 全栈）</div>
+        <button type="button" class="nav-item nav-item--placement" id="open-placement-modal">
+          <span class="nav-item__icon">🧭</span>
+          <span class="nav-item__text">入口水平诊断分流</span>
+          <span class="nav-badge">3m</span>
+        </button>
         <button type="button" class="nav-item nav-item--featured" data-view="global-dag" id="nav-global-dag">
           <span class="nav-item__icon">◈</span>
-          <span class="nav-item__text">全局双轨 DAG 总图</span>
+          <span class="nav-item__text">全局 0→100 双轨图</span>
           <span class="nav-badge" id="badge-edges">85 边</span>
         </button>
         <nav class="stage-nav" id="stage-nav"></nav>
       </div>
 
       <div class="sidebar__section">
-        <div class="sidebar__label">全局与融通工具</div>
+        <div class="sidebar__label">全局与认知倍增工具</div>
         <nav class="nav-list" id="utility-nav">
+          <button type="button" class="nav-item" data-view="fsrs">
+            <span class="nav-item__icon">🧠</span>
+            <span class="nav-item__text">今日 FSRS 复习</span>
+            <span class="nav-badge" id="badge-fsrs">0</span>
+          </button>
+          <button type="button" class="nav-item" data-view="drills">
+            <span class="nav-item__icon">⚡</span>
+            <span class="nav-item__text">定量速算闯关</span>
+            <span class="nav-badge" id="badge-drills">12 题型</span>
+          </button>
           <button type="button" class="nav-item" data-view="overview">
             <span class="nav-item__icon">◎</span>
             <span class="nav-item__text">总览与路线</span>
@@ -87,7 +103,7 @@
           type="text"
           id="search-input"
           class="command-palette__input"
-          placeholder="输入关键词搜索 43 个知识节点、个人笔记、论文与草稿…"
+          placeholder="输入关键词搜索 66 个知识节点、个人笔记、论文与源码四件套…"
           autocomplete="off"
         />
         <kbd>ESC</kbd>
@@ -191,6 +207,43 @@
       </div>
     </div>
   </div>
+
+  <!-- Placement Diagnostic Modal (0-to-100 Onboarding Router) -->
+  <div class="modal-backdrop" id="placement-modal" hidden>
+    <div class="dialog-card dialog-card--wide" role="dialog" aria-modal="true" aria-label="入口水平诊断分流">
+      <div class="dialog-card__head">
+        <h3>🧭 3 分钟入口水平诊断（帮你定位 0→100 最佳起跑线）</h3>
+        <button type="button" class="icon-btn" data-close-modal="placement-modal">✕</button>
+      </div>
+      <div class="dialog-body" id="placement-body"></div>
+      <div class="dialog-actions" id="placement-actions">
+        <button type="button" class="btn btn--ghost" data-close-modal="placement-modal">稍后再测</button>
+        <button type="button" class="btn btn--primary" id="btn-eval-placement">生成我的起跑路线 →</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Reference Solution Compare Modal -->
+  <div class="modal-backdrop" id="solution-modal" hidden>
+    <div class="dialog-card dialog-card--xl" role="dialog" aria-modal="true" aria-label="参考实现对照">
+      <div class="dialog-card__head">
+        <h3 id="solution-modal-title">参考实现（solution.py）</h3>
+        <button type="button" class="icon-btn" data-close-modal="solution-modal">✕</button>
+      </div>
+      <div class="dialog-body">
+        <div class="solution-warn-banner">
+          💡 建议先独立尝试完成 <code>exercise.py</code> 的 TODO 并运行单测，卡壳时再参考下方实现思路。
+        </div>
+        <div id="solution-modal-content"></div>
+      </div>
+      <div class="dialog-actions">
+        <button type="button" class="btn btn--ghost" data-close-modal="solution-modal">关闭，回去继续写</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Global Glossary Floating Popover -->
+  <div class="glossary-popover" id="glossary-popover" hidden role="tooltip"></div>
 
   <!-- Toast Stack -->
   <div class="toast-stack" id="toast-stack"></div>

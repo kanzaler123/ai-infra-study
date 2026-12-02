@@ -16,6 +16,31 @@ deliverable: 手写带 BlockTable 与空闲块池的迷你分页 KV 管理器，
 
 > **定位**：即使你把单条请求的 KV Cache 账本算得一清二楚，如果仍沿用传统深度学习框架的**连续显存预分配**，多请求并发下依然会有 **60%–80%** 的 KV 显存死于碎片与无效预留。PagedAttention 把操作系统沉淀半个世纪的虚拟内存分页搬进 GPU，直接将显存浪费压低至 **< 4%**。
 
+## 0. 5 分钟零基础直觉（生活类比 + 极简可跑玩具）
+
+- **一句话人话本质**：PagedAttention 把显存切成大小一样的“活页纸”，谁写满一页再领下一页，彻底终结“怕不够写先撕一整本空白笔记本占座”造成的 70% 显存浪费。
+- **生活类比**：传统推理引擎像老式餐厅——只要客人可能叫 10 位朋友，就算他现在独自一人来，也必须提前把整张 10 人大圆桌锁死（按 `max_seq_len` 连续预留），结果 80% 座位永远空着。PagedAttention 像**拼桌活页制**：全场都是固定 16 座的小方桌（Physical Block），客人随来随加一桌，手里的**桌号清单（Block Table）**记着自己坐了哪几张不相邻的小桌；要是两拨客人前面点了一模一样的套餐（共享 System Prompt），甚至可以直接共用同一份菜单底稿，直到各自加菜时才复印新单（Copy-on-Write）！
+- **16 行零依赖可跑玩具**（算清连续预分配 vs 16-Token 分页的真实显存浪费率）：
+
+```python
+import math
+
+reqs_actual_len = [65, 180, 42, 510, 120, 95, 310, 75]  # 线上真实输出长短不一
+max_seq_len, block_size = 2048, 16
+
+naive_slots = len(reqs_actual_len) * max_seq_len
+paged_slots = sum(math.ceil(s / block_size) * block_size for s in reqs_actual_len)
+used_slots  = sum(reqs_actual_len)
+
+print(f"连续预分配: 占用 {naive_slots:>5} 槽 | 浪费率 = {(1 - used_slots/naive_slots)*100:5.1f}%")
+print(f"分页分配  : 占用 {paged_slots:>5} 槽 | 浪费率 = {(1 - used_slots/paged_slots)*100:5.1f}% (并发容量暴涨 {naive_slots/paged_slots:.1f}x!)")
+```
+
+- **进入本节前记住这 3 个词**：
+  1. **Physical Block（物理块）**：固定装 16 个 Token KV 的等大显存页框，消灭外部碎片；
+  2. **Block Table（块页表）**：每条请求的“目录清单”，把逻辑连续的句子映射到物理离散的块；
+  3. **Copy-on-Write（写时复制）**：共享前缀零拷贝复用，只有分叉写入同一未满块时才复制一份私有副本。
+
 ## 1. 为什么必须解决它？（第一性原理与真实痛点）
 
 自回归生成的最大不确定性在于：**请求进入引擎时，系统根本不知道模型会在第 50 个 Token 还是第 4,096 个 Token 吐出 `<eos>`**。早期推理引擎（如 FasterTransformer、Orca）由于 Attention Kernel 要求 KV Tensor 在物理显存上必须严格连续，被迫按 `max_seq_len` 为每条请求一次性静态切出一整块连续显存。
@@ -316,6 +341,8 @@ if __name__ == "__main__":
 - [ ] 了解 PagedAttention Kernel 的间接寻址计算式，理解 `slot_mapping` 如何把新 Token KV 写入离散物理槽
 
 ## 6. 单卡动手 Lab（写进 ./labs/）
+
+> **TDD Kata 快速入口**：先在 `./labs/exercise.py` 手写分页显存池、零拷贝 Fork 与写时复制逻辑，再运行 `python scripts/run-labs.py --node paged-attention`（`--mode bugs` 复现兄弟分支踩踏与引用计数泄漏）。
 
 ### Lab 1：独立实现分页 BlockManager 并做碎片率对比实验
 1. 不对照答案，在 `./labs/mini_paged_kv.py` 从零编写包含 `allocate_prompt`、`append_token`、`fork_sequence`、`free_sequence` 的分页管理器，再与第 3 节参考代码比对边界条件。

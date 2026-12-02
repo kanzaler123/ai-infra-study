@@ -16,6 +16,40 @@ deliverable: 实现 Supervisor-Worker 扇出扇入并发编排，带全局配额
 
 > **先破除一个迷思**：多 Agent 架构的工程价值，**绝不是**给模型起几个“产品经理/架构师/测试工程师”的文学人设聊天——在同一个共享上下文里让多个角色互相寒暄，只会白烧 Token 且降低准确率。真正需要多 Agent 编排的核心动因只有三个：**并行降墙钟延迟（Wall-Clock Latency）**、**物理隔离上下文防注意力稀释**、以及**按子任务难度做模型与工具权限分层路由**。
 
+## 0. 5 分钟零基础直觉（生活类比 + 极简可跑玩具）
+
+- **一句话大白话本质**：把一件大调研拆给几个各自拥有干净笔记本的助手并行去查，同时用限流闸门控制最多几个人同时进机房，哪一个超时掉链子也不影响其余人把成果交上来汇总。
+- **生活类比**：要在一小时内调研 5 个竞品仓库，让 1 个人挨个看既慢又容易把 5 份笔记混成一团乱麻；项目经理（Supervisor）把 5 个清晰任务单派给 5 个小组成员（Worker），每人用独立草稿纸查完只交 1 页总结，同时规定会议室只有 2 个座位（Semaphore 并发配额），且哪怕第 4 位同事网络卡死超时，只要凑齐 3 份以上报告（Quorum）项目照样按时交付。
+- **极简可跑玩具（17 行体验“并发限流 + 单分支超时隔离 + Quorum 汇总”）**：
+
+```python
+import asyncio
+
+sem = asyncio.Semaphore(2)  # 最多同时跑 2 个 Worker
+
+async def run_worker(name: str, delay: float) -> tuple[str, bool]:
+    try:
+        async with asyncio.timeout(0.1):
+            async with sem:
+                await asyncio.sleep(delay)
+                return name, True
+    except TimeoutError:
+        return name, False
+
+async def main():
+    jobs = [("repoA", 0.03), ("repoB", 0.03), ("repoC", 0.03), ("slowD", 0.5)]
+    res = await asyncio.gather(*(run_worker(n, d) for n, d in jobs))
+    ok = [n for n, s in res if s]
+    print(f"成功={ok}, 降级交付={len(ok) >= 3}")
+
+asyncio.run(main())
+```
+
+- **进入本节前记住这 3 个词**：
+  1. **上下文隔离（Context Isolation）**：子 Worker 在自己的局部上下文里试错探索，只回传浓缩摘要 + Artifact 句柄，防污染主控窗口。
+  2. **全局背压与预算池（Semaphore & Budget Pool）**：限制同时在飞请求数并原子扣减共享 Token 预算，防 429 限流与费用雪崩。
+  3. **部分失败容错（Partial-Failure Quorum）**：单分支超时或抛错只标记该分支失败，绝不连坐作废其余健康分支。
+
 ## 1. 为什么必须解决它？（第一性原理与真实痛点）
 
 随着深度研究（Deep Research）与大型代码库重构任务普及，单 Agent 串行循环会撞上三堵硬墙：
@@ -315,6 +349,8 @@ if __name__ == "__main__":
 - [ ] 理解如何将多 Agent 的每个子分支与第 1 节的 Durable Execution 结合，做到某分支失败后仅重跑失败分支
 
 ## 6. 本地动手 Lab（写进 ./labs/）
+
+> **Kata 快速开练（红→绿 TDD）**：打开 `./labs/exercise.py` 补全 `# TODO(Kata)`，运行 `python scripts/run-labs.py --node multi-agent-orch` 验证（参考实现 `--mode solution --no-record`，故障演练 `--mode bugs`）。
 
 ### Lab 1：带全局背压与部分失败容错的 Supervisor-Worker 编排器
 1. 基于你的 `mini_harness` 与上文骨架，在 `./labs/supervisor_orch.py` 中接入真实本地/云端 LLM API 与文件搜索工具，完成一个复杂任务（例如同时剖析 4 个开源模块的设计并汇总对比报告）。

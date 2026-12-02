@@ -7,6 +7,8 @@ const __dirname = path.dirname(__filename);
 const ROOT = path.resolve(__dirname, '..');
 
 const STAGE_DIRS = [
+  '00a-zero-foundations',
+  '00b-llm-from-scratch',
   '00-foundations',
   '01-agent-infra-basics',
   '02-agent-infra-advanced',
@@ -29,12 +31,15 @@ function parseFrontmatter(content) {
     const colonIdx = line.indexOf(':');
     if (colonIdx === -1) continue;
     const key = line.slice(0, colonIdx).trim();
-    let val = line.slice(colonIdx + 1).trim();
+    const val = line.slice(colonIdx + 1).trim();
 
     if (val.startsWith('[') && val.endsWith(']')) {
       const inner = val.slice(1, -1).trim();
       data[key] = inner
-        ? inner.split(',').map((s) => s.trim().replace(/^['"]|['"]$/g, '')).filter(Boolean)
+        ? inner
+            .split(',')
+            .map((s) => s.trim().replace(/^['"]|['"]$/g, ''))
+            .filter(Boolean)
         : [];
     } else if (/^-?\d+$/.test(val)) {
       data[key] = Number.parseInt(val, 10);
@@ -59,7 +64,16 @@ function loadAndValidateStage(stageDirName) {
   const warnings = [];
 
   if (!fs.existsSync(stagePath)) {
-    return { stageDirName, errors: [`缺少阶段目录: ${stageDirName}`], warnings, nodes: [], edgeCount: 0, rowShape: '' };
+    return {
+      stageDirName,
+      errors: [`缺少阶段目录: ${stageDirName}`],
+      warnings,
+      nodes: [],
+      edgeCount: 0,
+      rowShape: '',
+      labCount: 0,
+      l0Count: 0,
+    };
   }
 
   const nodeDirs = fs
@@ -69,6 +83,8 @@ function loadAndValidateStage(stageDirName) {
 
   const nodes = [];
   const byId = new Map();
+  let labCount = 0;
+  let l0Count = 0;
 
   for (const entry of nodeDirs) {
     const nodeDir = path.join(stagePath, entry.name);
@@ -78,7 +94,8 @@ function loadAndValidateStage(stageDirName) {
       continue;
     }
 
-    const fm = parseFrontmatter(fs.readFileSync(indexPath, 'utf8'));
+    const rawMd = fs.readFileSync(indexPath, 'utf8');
+    const fm = parseFrontmatter(rawMd);
     if (!fm) {
       errors.push(`[${stageDirName}/${entry.name}] 缺少 YAML Frontmatter`);
       continue;
@@ -110,6 +127,28 @@ function loadAndValidateStage(stageDirName) {
       warnings.push(`[${stageDirName}/${entry.name}] 英文标题偏长可能截断 (${fm.titleEn.length}): "${fm.titleEn}"`);
     }
 
+    // Check L0 beginner intuition section presence
+    const hasL0 = /^##\s+0\./m.test(rawMd);
+    if (hasL0) l0Count += 1;
+    else warnings.push(`[${stageDirName}/${entry.name}] 缺少 ## 0. 零基础直觉卡片`);
+
+    // Check Lab TDD contract
+    const labsDir = path.join(nodeDir, 'labs');
+    const hasTest = fs.existsSync(path.join(labsDir, 'test_correctness.py'));
+    const hasExercise = fs.existsSync(path.join(labsDir, 'exercise.py'));
+    const hasSolution = fs.existsSync(path.join(labsDir, 'solution.py'));
+    if (hasTest) {
+      labCount += 1;
+      if (hasExercise && !hasSolution) {
+        warnings.push(`[${stageDirName}/${entry.name}] labs/ 有 exercise.py 但缺少 solution.py`);
+      }
+      if (hasSolution && !hasExercise) {
+        warnings.push(`[${stageDirName}/${entry.name}] labs/ 有 solution.py 但缺少 exercise.py`);
+      }
+    } else {
+      warnings.push(`[${stageDirName}/${entry.name}] 尚未配置可运行 Lab (labs/test_correctness.py)`);
+    }
+
     if (nodeErrs.length > 0) {
       errors.push(`[${stageDirName}/${entry.name}] ${nodeErrs.join('; ')}`);
       continue;
@@ -130,12 +169,14 @@ function loadAndValidateStage(stageDirName) {
       crossPrereqs: Array.isArray(fm.crossPrereqs) ? [...new Set(fm.crossPrereqs)] : [],
       computedStatus: 'locked',
       stageComputedStatus: 'locked',
+      hasL0,
+      hasLab: hasTest,
     };
     nodes.push(rec);
     byId.set(fm.id, rec);
   }
 
-  // Intra-stage row width check (<= 4 per stageOrder) & intra-stage edge checks (preserves showcase site contract)
+  // Intra-stage row width check (<= 4 per stageOrder) & intra-stage edge checks
   const rows = new Map();
   let edgeCount = 0;
   for (const n of nodes) {
@@ -194,7 +235,7 @@ function loadAndValidateStage(stageDirName) {
     .map(([, c]) => c)
     .join(' -> ');
 
-  return { stageDirName, errors, warnings, nodes, edgeCount, rowShape };
+  return { stageDirName, errors, warnings, nodes, edgeCount, rowShape, labCount, l0Count };
 }
 
 const stageResults = STAGE_DIRS.map(loadAndValidateStage);
@@ -275,8 +316,28 @@ if (globalErrors.length === 0 && gTopo.length !== allNodes.length) {
   }
 }
 
+// Validate PROGRESS.md consistency against node frontmatters
+const progressPath = path.join(ROOT, 'PROGRESS.md');
+if (fs.existsSync(progressPath)) {
+  const progressRaw = fs.readFileSync(progressPath, 'utf8');
+  for (const n of allNodes) {
+    const escaped = n.id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const rowRe = new RegExp(`\\|\\s*\`${escaped}\`\\s*\\|[^|]+\\|\\s*\`(todo|learning|mastered)\`\\s*\\|`, 'm');
+    const m = progressRaw.match(rowRe);
+    if (!m) {
+      globalWarnings.push(`[PROGRESS.md] 缺少节点 "${n.id}" (${n.stageId}) 的进度行`);
+    } else if (m[1] !== n.status) {
+      globalWarnings.push(
+        `[PROGRESS.md] 节点 "${n.id}" 状态不一致: PROGRESS.md="${m[1]}" vs index.md="${n.status}"`
+      );
+    }
+  }
+}
+
 let totalNodes = 0;
 let totalIntraEdges = 0;
+let totalLabs = 0;
+let totalL0 = 0;
 let totalErrors = globalErrors.length;
 let totalWarnings = globalWarnings.length;
 
@@ -285,6 +346,8 @@ for (const res of stageResults) {
   totalWarnings += res.warnings.length;
   totalNodes += res.nodes.length;
   totalIntraEdges += res.edgeCount;
+  totalLabs += res.labCount;
+  totalL0 += res.l0Count;
   const crossInStage = res.nodes.reduce((s, n) => s + n.crossPrereqs.length, 0);
   const counts = {
     mastered: res.nodes.filter((n) => n.computedStatus === 'mastered').length,
@@ -293,7 +356,7 @@ for (const res of stageResults) {
     locked: res.nodes.filter((n) => n.computedStatus === 'locked').length,
   };
   console.log(
-    `[OK] ${res.stageDirName}: ${res.nodes.length} 节点 / ${res.edgeCount} 内边 + ${crossInStage} 跨边 / 层排布 [${res.rowShape}] (已掌握 ${counts.mastered}, 学习中 ${counts.learning}, 已解锁 ${counts.unlocked}, 未解锁 ${counts.locked})`
+    `[OK] ${res.stageDirName}: ${res.nodes.length} 节点 / ${res.edgeCount} 内边 + ${crossInStage} 跨边 / 层排布 [${res.rowShape}] / L0 ${res.l0Count}/${res.nodes.length} / Lab ${res.labCount}/${res.nodes.length} (已掌握 ${counts.mastered}, 学习中 ${counts.learning}, 已解锁 ${counts.unlocked}, 未解锁 ${counts.locked})`
   );
   for (const w of res.warnings) console.warn(`  [WARN] ${w}`);
   for (const e of res.errors) console.error(`  [ERR]  ${e}`);
@@ -303,6 +366,6 @@ for (const w of globalWarnings) console.warn(`  [WARN] ${w}`);
 for (const e of globalErrors) console.error(`  [ERR]  ${e}`);
 
 console.log(
-  `\n全局 DAG 总计: ${STAGE_DIRS.length} 阶段 / ${totalNodes} 节点 / ${totalIntraEdges} 阶段内边 + ${totalCrossEdges} 跨阶段边 = ${totalIntraEdges + totalCrossEdges} 总依赖边 / 全局拓扑 ${gTopo.length}/${totalNodes} / ${totalErrors} 错误 / ${totalWarnings} 警告`
+  `\n全局 DAG 总计: ${STAGE_DIRS.length} 阶段 / ${totalNodes} 节点 / ${totalIntraEdges} 阶段内边 + ${totalCrossEdges} 跨阶段边 = ${totalIntraEdges + totalCrossEdges} 总依赖边 / L0 直觉 ${totalL0}/${totalNodes} / 可运行 Lab ${totalLabs}/${totalNodes} / 全局拓扑 ${gTopo.length}/${totalNodes} / ${totalErrors} 错误 / ${totalWarnings} 警告`
 );
 if (totalErrors > 0) process.exit(1);

@@ -16,6 +16,29 @@ deliverable: 完成高频手撕题清单（算子/并发/状态机）、简历�
 
 > **定位**：AI Infra / Agent Infra 实习面试的临门一脚只考三件事：**限时手撕硬核代码零卡壳**、**简历每一行数字都扛得住 5 层连环追问**、**结构化表达透出真实工程品味**。本节点将你前 5 个阶段的积累收口为可直接拿 Offer 的考前闭环。
 
+## 0. 5 分钟零基础直觉（生活类比 + 极简可跑玩具）
+
+- **一句话白话**：懂原理不等于 25 分钟在共享屏幕上能零 Bug 默写出来——AI/Agent Infra 面试最高频的不是偏门竞赛题，而是 4 个反复出现的底层原语（**数值稳定 Online Softmax、LRU 前缀缓存、令牌桶限流、有界异步重试**），加上**把简历每条数字练到经得起 5 层连环追问**。
+- **生活类比（驾校科目三路考 vs 看交规书）**：
+  - 看懂了 FlashAttention 和异步并发的原理，就像背熟了科目一交通法规；但面试官把空白 IDE 推到你面前，就像考官让你立刻上车变道入库——平时没闭卷敲过肌肉记忆，临场就会在 `exp(1000)` 溢出、把 `Semaphore` 锁错套在 `sleep()` 外面、或者忘了重抛 `CancelledError` 这些细节上直接熄火。
+  - **数值稳定 Softmax 一秒直觉**：直接算 $e^{1000}$ 计算机立刻溢出报错；只要所有数先减去最大值 $1000$ 变成 $e^{0}=1$，数学结果**丝毫不变**，却永远不会溢出！
+- **极简可跑玩具（10 行纯 Python 秒懂为什么面试必考 Safe / Online Softmax）**：
+
+```python
+import math
+xs = [1000.0, 1001.0, 999.0]
+try:
+    naive = [math.exp(x) for x in xs]
+except OverflowError as e:
+    print("朴素 exp(x) 直接崩了:", e)
+m = max(xs)
+exps = [math.exp(x - m) for x in xs]
+safe_probs = [e / sum(exps) for e in exps]
+print("减去最大值后稳定概率:", [round(p, 4) for p in safe_probs])
+```
+
+> 接下来进入 `§1` 与 `§2`，你将拿到 AI Infra × Agent Infra 9 题手撕清单、简历量化重写对照表与 5 层项目深挖防线。
+
 ## 1. 为什么必须解决它？（第一性原理与真实痛点）
 
 很多实力不错的同学倒在终面，往往输在“懂原理但没练过临场输出”的三大断层：
@@ -298,6 +321,8 @@ if __name__ == "__main__":
 - [ ] 完成至少 **2 轮全真计时模拟面试**（AI Infra 专场 + Agent Infra 专场）并逐项补漏
 
 ## 6. 动手 Lab / 实战任务
+
+> **内置 Red→Green Kata 速跑（Tier 0 纯 CPU）**：先跑 `python scripts/run-labs.py --node coding-resume-mock` 观察红灯（`TODO`），在 `labs/exercise.py` 闭卷完成高频四件套（Online Softmax 1D/2D、LRU Prefix Block Cache、Token-Bucket 限流器、Async 有界重试池）直到全绿，再用 `--mode bugs` 复现 `exp` 溢出、锁内退避堵死与系统时钟回拨故障（参考实现见 `labs/solution.py`）。
 
 ### Lab 1：9 题双栈手撕代码闭卷计时通关
 - **执行步骤**：在 `./labs/coding-drills/` 目录下，对 2.1 节列出的 5 道 AI Infra 题与 4 道 Agent Infra 并发题逐一开启 25 分钟倒计时闭卷敲完并编写 `pytest` 验证脚本；在 `./notes/drill-log.md` 记录每题耗时、首次卡点与二次重写耗时。

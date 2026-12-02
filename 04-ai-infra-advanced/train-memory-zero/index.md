@@ -16,6 +16,31 @@ deliverable: 单卡实测 FP32/BF16+AdamW/重计算显存峰值并精确对账�
 
 > **为什么要学**：训练大模型撞上的第一堵墙几乎永远是 `CUDA Out of Memory`。只有把权重、梯度、AdamW 优化器状态和前向激活值精确核算到**每一字节**，才能彻底看懂混合精度、激活重计算、ZeRO-1/2/3 和 PyTorch FSDP2 到底省掉了哪一块、又用怎样的计算或通信作为代偿。
 
+## 0. 5 分钟零基础直觉（生活类比 + 极简可跑玩具）
+
+- **一句话人话本质**：训练大模型之所以动不动就显存爆炸，是因为你不仅要放模型本身（$2\Psi$），还得养活比它胖 7 倍的“梯度 + 优化器三件套”（共 **$16\Psi$**）和漫山遍野的“中间草稿纸（激活值）”；**ZeRO** 就是把这份 16 倍重的家当平摊给多张卡各自保管一份。
+- **生活类比**：假设 8 位工程师合伙维护一本 14 GB 的代码仓库（权重）外加 98 GB 的历史提交与调试笔记（梯度 + AdamW 状态，总共 **112 GB**）。传统 **DDP** 像每人电脑里都死存一份完整 112 GB 拷贝，直接撑爆硬盘；**ZeRO-1/2/3** 则是大家建共享局域网分担存储——ZeRO-1 先把最胖的 84 GB 优化器笔记按人头均分（单人立刻瘦身 70%，而且沟通量一字节没多！），ZeRO-3 连代码本体都拆成 8 份，写到哪段再临时借来看一眼，单人硬盘瞬间压到 **14 GB**！
+- **16 行零依赖可跑玩具**（算出 7B 模型在 8 卡 DDP vs ZeRO-1/2/3 下的单卡静态显存与通信量）：
+
+```python
+psi_gb = 7.0  # 7B 参数（每 1*Psi 字节 = 7 GB）
+N = 8         # 8 张 GPU 数据并行
+
+configs = [
+    ("标准 DDP",  16 * psi_gb,                2.0),
+    ("ZeRO-1  ",   4 * psi_gb + 12 * psi_gb/N, 2.0),
+    ("ZeRO-2  ",   2 * psi_gb + 14 * psi_gb/N, 2.0),
+    ("ZeRO-3  ",  16 * psi_gb / N,             3.0),
+]
+for name, vram_gb, comm_x in configs:
+    print(f"{name} | 单卡静态显存 = {vram_gb:6.2f} GB | 单步通信量 = {comm_x:.1f} * Psi")
+```
+
+- **进入本节前记住这 3 个词**：
+  1. **$16\Psi$ 静态显存**：BF16 权重(2) + 梯度(2) + FP32 主权重(4) + AdamW 动量 $m,v$(4+4)，少一字节都不行；
+  2. **激活重计算（Checkpointing）**：前向扔掉中间草稿纸，反向用到时重算一遍（多花 33% 算力省 80% 激活显存）；
+  3. **ZeRO-1/2/3（FSDP）**：逐级把优化器、梯度、权重按卡数切分，用可控通信换取 $N$ 倍显存容量。
+
 ## 1. 为什么必须解决它？（第一性原理与真实痛点）
 
 许多初学者有一个致命直觉误区：“7B 模型权重用 BF16 存只要 $7\text{B} \times 2\text{ B} = 14\text{ GB}$，我的 24GB RTX 4090 应该能轻松微调吧？”——现实是哪怕 `batch_size=1`、`seq_len=128` 也会瞬间 OOM。
@@ -308,6 +333,8 @@ CS336 Assignment 2 要求亲手从零写出两块工业基石，直接戳穿了�
 - [ ] 会使用 `torch.cuda.memory_stats()` 和 `torch.cuda.memory._record_memory_history()`（PyTorch Memory Snapshot）定位显存尖峰
 
 ## 6. 单卡适配动手 Lab（写进 `./labs/`）
+
+> **TDD Kata 快速入口**：先在 `./labs/exercise.py` 实现 $16\Psi$/$18\Psi$ 静态账本、三档重计算激活公式与 ZeRO-1/2/3 计算器，再运行 `python scripts/run-labs.py --node train-memory-zero`（`--mode bugs` 复现 14GB 误区与纯 BF16 权重卡死）。
 
 ### Lab 1：MiniGPT 训练显存精确对账实验（`./labs/lab1_memory_ledger.py`）
 1. **实验步骤**：将第 3 节的 `MiniGPT` 扩展为同时统计 `alloc_after_model`、`alloc_after_fwd`、`alloc_after_bwd`、`alloc_after_step` 四个阶段的显存，并在 **纯 FP32**、**BF16 AMP**、**BF16 + 全量 Checkpointing**、**BF16 + 4× 梯度累积** 四个模式下各跑 5 步，同时记录 `torch.cuda.memory_reserved()`（缓存池预留）与 `allocated`（真实张量占用），导出理论值与实测值的误差核对表。

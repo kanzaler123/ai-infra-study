@@ -16,6 +16,30 @@ deliverable: 选定 1 个 AI Infra × Agent Infra 融合项目完成架构设计
 
 > **定位**：简历上写“读过 vLLM 源码、用 LangGraph 搭过 Agent”几乎没有辨识度；但只要你拿出一个**打通上层 Agent 编排与底层推理/沙箱/RL 基础设施、代码整洁、有 2 轮以上实测消融提速与故障注入测试**的单卡可复现项目，面试就会从“被考八股”立刻反转成“你主导技术深挖”。
 
+## 0. 5 分钟零基础直觉（生活类比 + 极简可跑玩具）
+
+- **一句话白话**：单个零件再快（例如推理引擎快、沙箱快），如果接缝处各吹各的号，整台系统依然慢得要命；**端到端融合项目（Capstone）**的核心就是把前缀路由、格式守门员与并发限流器拧成一条有契约、可自证、扛得住故障的流水线。
+- **生活类比（餐厅后厨的“接缝协定”）**：
+  - **服务员（前缀路由）**：把老熟客带回刚才那位厨师窗口（命中前缀缓存），但发现该窗口排队太长就立刻分流到空闲窗口（防热点雪崩）；
+  - **传菜质检（受限解码 Schema 守卫）**：端出去之前核对必填菜品是否齐备、盘子没碎（JSON 合法），不合规绝不放行给下游；
+  - **门口限流员（并发准入控制）**：店里已经坐满最大接待量时，门口直接礼貌告知“客满请稍后再来”（Early Rejection 早拒保护），绝不把 500 人全塞进屋里导致谁都吃不上饭；并且无论客人在里面吃好还是中途掀桌报错，离桌时必须把空位还给排号机（`finally` 零泄漏）。
+- **极简可跑玩具（14 行纯 Python 演示“字典排序防前缀破坏”最小契约）**：
+
+```python
+import hashlib, json
+# 同一组工具如果每次序列化键顺序漂移，底层 Prefix Cache 命中率立刻跌到 0%
+tools_a = {"read": "read file", "bash": "run shell"}
+tools_b = {"bash": "run shell", "read": "read file"}
+bad_h1 = hashlib.sha256(json.dumps(tools_a).encode()).hexdigest()[:12]
+bad_h2 = hashlib.sha256(json.dumps(tools_b).encode()).hexdigest()[:12]
+good_h1 = hashlib.sha256(json.dumps(tools_a, sort_keys=True).encode()).hexdigest()[:12]
+good_h2 = hashlib.sha256(json.dumps(tools_b, sort_keys=True).encode()).hexdigest()[:12]
+print(f"未排序哈希相等? {bad_h1 == bad_h2} ({bad_h1} vs {bad_h2})")
+print(f"强排序哈希相等? {good_h1 == good_h2} ({good_h1} vs {good_h2})")
+```
+
+> 接下来进入 `§1` 与 `§2`，你将从 3 套单卡可落地的简历级融合项目 RFC 蓝图中选定 1 条主线，按工程规范做深做透。
+
 ## 1. 为什么必须解决它？（第一性原理与真实痛点）
 
 大厂 AI Infra / Agent Infra 实习面试筛选简历时，最核心的区分度只有一条：**你是“调包拼装侠”，还是解决过真实跨层系统瓶颈的工程师？**
@@ -275,6 +299,8 @@ if __name__ == "__main__":
 - [ ] 准备 30 题以上确定性自动化 Eval 回归集，确保系统性能优化没有暗中牺牲任务准确率
 
 ## 6. 动手 Lab / 实战任务
+
+> **内置 Red→Green Kata 速跑（Tier 0 纯 CPU）**：先跑 `python scripts/run-labs.py --node capstone-build` 观察红灯（`TODO`），在 `labs/exercise.py` 串联前缀感知路由、JSON Schema 守卫与有界并发准入流水线直到全绿，再用 `--mode bugs` 复现热点雪崩与异常槽位泄漏（参考实现见 `labs/solution.py`）。
 
 ### Lab 1：完成 2 页 Architecture RFC 与可测 MVP 骨架
 - **执行步骤**：在 `./notes/design-doc.md` 写完你选定方向的 RFC（必须包含 Mermaid 架构图、核心数据结构定义、4 个定量 SLO 指标以及“本期明确不做什么”的 Non-Goals），并在独立项目目录或 `./labs/capstone/` 跑通端到端最小闭环与 `pytest` 冒烟测试。

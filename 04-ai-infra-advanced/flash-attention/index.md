@@ -16,6 +16,37 @@ deliverable: 推导 Online Softmax 并用 Triton 实现简化版 FlashAttention 
 
 > **为什么要学**：FlashAttention 是整个大模型时代最具里程碑意义的 **IO-Aware 算法-硬件协同设计**——它一分 FLOPs 没省（反向传播甚至故意多算了一遍 $QK^\top$），却靠彻底消灭 $O(N^2)$ 级别中间矩阵的 HBM 读写，换来了 $2\times \sim 4\times$ 的实测加速与 $O(N)$ 线性显存占用。它是 AI Infra 面试必考、且必须亲手从公式推到 Triton 代码的皇冠明珠。
 
+## 0. 5 分钟零基础直觉（生活类比 + 极简可跑玩具）
+
+- **一句话人话本质**：FlashAttention 数学上一丝一毫都没近似，它只是靠 **Online Softmax** 边读小块边动态修正加权平均，彻底省掉了把巨大 $N \times N$ 注意力分数表写回慢速显存再读回来的愚蠢搬运。
+- **生活类比**：你想算全校 10,000 名同学的加权平均分，但权重涉及“每个人分数减去全校最高分后的指数”（Softmax）。**朴素做法**是先抄一张 10,000×10,000 的巨型大表格贴满操场（爆显存 + 来回跑死人）；**FlashAttention（Online Softmax）** 则是每次只叫 **1 个班（32 人小块）** 进办公室，手里只拿 3 张小纸条记“目前见过最高分 $m$、目前权重总和 $l$、目前加权总分 $O$”——如果下个班来了个更高的学霸打破了 $m$，只需把旧总和乘以一个缩小系数 $e^{m_{\text{old}} - m_{\text{new}}}$ 立刻修正，全程办公室桌子只占巴掌大，算完结果和抄全校大表**一模一样**！
+- **16 行零依赖可跑玩具**（10 行纯 Python 亲手跑通两块 Online Softmax 与全量 Softmax 零误差等价）：
+
+```python
+import math
+
+xs = [1.2, 3.5, -0.4, 2.1, 4.8, 0.7]  # 6 个分数，切成两块 [0:3] 和 [3:6]
+
+# 1. 标准全局 Softmax 分母与最大值
+m_ref = max(xs)
+l_ref = sum(math.exp(x - m_ref) for x in xs)
+
+# 2. Online Softmax：分块扫描，绝不把整条 xs 同时放进内存
+m, l = float("-inf"), 0.0
+for block in (xs[:3], xs[3:]):
+    m_new = max(m, max(block))
+    alpha = math.exp(m - m_new) if m != float("-inf") else 0.0
+    l = l * alpha + sum(math.exp(x - m_new) for x in block)
+    m = m_new
+
+print(f"标准全局: m={m_ref:.4f}, l={l_ref:.6f} | 分块在线: m={m:.4f}, l={l:.6f} | 误差={abs(l-l_ref):.2e}")
+```
+
+- **进入本节前记住这 3 个词**：
+  1. **$O(N^2)$ HBM 瓶颈**：标准 Attention 把庞大的 $S = QK^\top$ 和 $P$ 矩阵写回慢速显存，拖垮速度又爆显存；
+  2. **Online Softmax**：只维护运行最大值 $m$ 和分母 $l$，遇到新块更大值时用 $\alpha = e^{m_{\text{old}} - m_{\text{new}}}$ 无损重缩放；
+  3. **反向重算（Recomputation）**：前向只存轻量标量 `LSE` 而不存 $N\times N$ 矩阵，反向在片上 SRAM 瞬时重算。
+
 ## 1. 为什么必须解决它？（第一性原理与真实痛点）
 
 标准 Scaled Dot-Product Attention 的计算流为：
@@ -363,6 +394,8 @@ if __name__ == "__main__":
 - [ ] 能讲清 Decode 阶段为何传统 FlashAttention 会饿死大量 SM，并写出 FlashDecoding Split-K 合并公式
 
 ## 6. 单卡适配动手 Lab（写进 `./labs/`）
+
+> **TDD Kata 快速入口**：先在 `./labs/exercise.py` 实现外 Q 内 KV 的分块 FlashAttention-2 Forward 与 Online Softmax，再运行 `python scripts/run-labs.py --node flash-attention`（`--mode bugs` 复现漏乘 `alpha` 与 FP16 `NaN` 爆炸）。
 
 ### Lab 1：Online Softmax 与 FlashDecoding Split-K 精确对齐（`./labs/lab1_online_softmax_verify.py`）
 1. **实验步骤**：先跑通第 3 节的纯 PyTorch 分块 Online Softmax 验证器（测试 `causal=True/False` 及非整除序列长度如 `N=250`）；接着模拟 Decode 阶段（$N_q = 1, N_{kv} = 4096$），手动把 KV 切成 $S_k = 8$ 段独立算出 $(O_s, L_s)$，再用合并公式 $L = \log\sum e^{L_s},\; O = \sum e^{L_s - L} O_s$ 汇总并与标准 Attention 比对。

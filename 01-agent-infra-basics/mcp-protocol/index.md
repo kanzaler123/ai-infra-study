@@ -16,6 +16,39 @@ deliverable: 基于 stdio JSON-RPC 2.0 手写最小 MCP Client/Server 并跑通�
 
 > **核心定位**：MCP（Model Context Protocol）已经成为 Agent 运行时与外部工具、数据源、提示词模板解耦的事实标准协议。不盲目黑盒调用官方 SDK，亲手拆开 JSON-RPC 2.0 报文帧、`initialize` 能力协商状态机，以及 `stdio` 与 `Streamable HTTP` 传输层底层细节，才能在生产环境中把跨进程工具生态做稳、做安全。
 
+## 0. 5 分钟零基础直觉（生活类比 + 极简可跑玩具）
+
+- **一句话大白话本质**：MCP 就是给 AI 工具生态制定的“USB-C 统一插座”，任何工具按同一套 JSON 对话暗号实现一次，就能插进所有 IDE、CLI 和自研 Agent 里直接用。
+- **生活类比**：以前手机、相机、键盘各用一根专用充电线（$M \times N$ 种转接头）；统一成 USB-C 之后，插上先握手“你支持快充吗？”（`initialize`），再看菜单“你能干啥？”（`tools/list`），最后按单点菜（`tools/call`）。但记住：数据线里只能传协议信号，往里瞎塞一行 `print("调试中")` 立刻就会把整条连接震断！
+- **极简可跑玩具（16 行体验“握手 → 发现菜单 → 点单调用”）**：
+
+```python
+import json
+
+tools = {"add": lambda a: a["x"] + a["y"]}
+def mcp_server(line: str) -> str | None:
+    req = json.loads(line)
+    if "id" not in req: return None  # 通知消息绝不回复
+    m, p = req["method"], req.get("params", {})
+    if m == "initialize": res = {"capabilities": {"tools": {}}}
+    elif m == "tools/list": res = {"tools": list(tools)}
+    elif m == "tools/call": res = {"text": str(tools[p["name"]](p["arguments"])), "isError": False}
+    else: return json.dumps({"jsonrpc": "2.0", "id": req["id"], "error": {"code": -32601}})
+    return json.dumps({"jsonrpc": "2.0", "id": req["id"], "result": res})
+
+for frame in [
+    {"jsonrpc": "2.0", "id": 1, "method": "initialize"},
+    {"jsonrpc": "2.0", "method": "notifications/initialized"},
+    {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "add", "arguments": {"x": 3, "y": 4}}},
+]:
+    print("<-", mcp_server(json.dumps(frame)))
+```
+
+- **进入本节前记住这 3 个词**：
+  1. **JSON-RPC 2.0 帧**：带 `id` 的请求必须一问一答；不带 `id` 的通知（Notification）只发不回。
+  2. **`stdout` 纯净铁律**：本地 `stdio` 模式下标准输出专供单行 JSON 协议帧，一切日志必须打印到 `stderr`。
+  3. **协议错 vs 业务错**：方法不存在返标准 JSON-RPC `error`；工具查不到文件返正常 `result` 并标 `isError: true`，好让模型看见并自救。
+
 ## 1. 为什么必须解决它？（第一性原理与真实痛点）
 
 在 MCP 出现之前，如果有 $M$ 个 Agent 宿主应用（IDE、CLI、Web 聊天框、内部运维机器人）和 $N$ 个数据源/工具（Git、Postgres、Jira、Slack、本地文件系统），团队必须维护 $M \times N$ 套互不兼容的适配代码。MCP 通过统一应用层协议将其收敛为 $M + N$：任何工具实现一次 MCP Server，即可被所有兼容 Host 接入。
@@ -319,6 +352,8 @@ Layer 1: Pluggable Transport      ── stdio (本地 NDJSON 子进程管道) |
 - [ ] 能独立编写纯 `asyncio` 零 SDK 客户端与官方 `modelcontextprotocol/python-sdk` Server 双向互操作
 
 ## 6. 本地动手 Lab（写进 `./labs/`）
+
+> **Kata 快速开练（红→绿 TDD）**：打开 `./labs/exercise.py` 补全 `# TODO(Kata)`，运行 `python scripts/run-labs.py --node mcp-protocol` 验证（参考实现 `--mode solution --no-record`，故障演练 `--mode bugs`）。
 
 ### Lab 1：零 SDK 纯 `asyncio` 手写 stdio MCP Server & Client
 1. 在 `./labs/mini_mcp_stdio.py` 中，完全不引入 `mcp` 官方包，基于 `asyncio.create_subprocess_exec` 实现一个提供 2 个本地只读工具（如 `list_workspace_files`、`grep_text`）的 MCP Server 和支持并发请求多路复用的 MCP Client。

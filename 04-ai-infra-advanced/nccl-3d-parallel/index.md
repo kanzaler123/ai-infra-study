@@ -16,6 +16,38 @@ deliverable: 单机多进程手写 Ring-AllReduce 与 Megatron TP 线性层并�
 
 > **为什么要学**：单张 GPU 既装不下、也算不完百亿至万亿参数模型。**NCCL 集合通信原语 + 3D 并行（DP / TP / PP）+ Sequence Parallelism（SP）** 是 Megatron-LM、DeepSpeed 与 PyTorch FSDP2 的共同骨架，也是 AI Infra 面试最高频的定量计算与架构设计战场。
 
+## 0. 5 分钟零基础直觉（生活类比 + 极简可跑玩具）
+
+- **一句话人话本质**：3D 并行就是把一台装不下、算不完的大模型按“人多复制份（DP）、把一层横劈开（TP）、把楼层竖切段（PP）”三种切法合理分配到机内超快链路与跨机慢速网络上，让每张 GPU 尽量干活别傻等通信。
+- **生活类比**：一家 64 人翻译公司要翻译 1,000 本书，办公楼有 8 间会议室，每间坐 8 人（**同室喊话极快 = 机内 NVLink**，**跨室打电话慢 18 倍 = 跨机 IB**）：
+  - **TP（张量并行）**：同会议室 8 人把同一页草稿拆成 8 栏并行翻，翻完立刻当面核对拼合——沟通极密，必须锁死在同一会议室（机内 $\le 8$ 卡）；
+  - **PP（流水线并行）**：把 1 本书按章节分给 4 个会议室接力审校，传给下一室只需发 1 份定稿，跨室开销很小；
+  - **DP（数据并行）** + **Ring-AllReduce**：各团队同时翻不同的书，每晚围成一圈顺时针传小纸条汇总词典笔记（每人只需收发近 2 份数据，不管圈里有多少人带宽都稳满！）。
+- **16 行零依赖可跑玩具**（10 行验证 4 卡 Ring-AllReduce 顺时针接力精确求和与单卡通信量公式）：
+
+```python
+# 4 张卡各自持有长度为 4 的向量，分成 4 块做 Ring-AllReduce
+ranks = [[1, 2, 3, 4], [10, 20, 30, 40], [100, 200, 300, 400], [1000, 2000, 3000, 4000]]
+N = len(ranks)
+sent_elems = 0
+# 阶段 1: Scatter-Reduce (N-1 步) + 阶段 2: AllGather (N-1 步)
+for step in range(N - 1):
+    msgs = [ranks[r][(r - step) % N] for r in range(N)]
+    for r in range(N): ranks[r][(r - step - 1) % N] += msgs[(r - 1) % N]
+    sent_elems += 1
+for step in range(N - 1):
+    msgs = [ranks[r][(r - step + 1) % N] for r in range(N)]
+    for r in range(N): ranks[r][(r - step) % N] = msgs[(r - 1) % N]
+    sent_elems += 1
+
+print(f"所有卡完全一致: {ranks[0]} (每卡发送 {sent_elems} 块 == 2*(N-1)/N * 4 = {2*(N-1)} 块!)")
+```
+
+- **进入本节前记住这 3 个词**：
+  1. **Ring-AllReduce**：拆成 `Scatter-Reduce + AllGather` 两段，大张量下单卡通信量恒为 $2\frac{N-1}{N}\Psi$（带宽最优）；
+  2. **Column + Row Parallel（Megatron TP）**：第一层列切直接过逐元素 GeLU（零通信），第二层行切后只做 1 次 AllReduce；
+  3. **1F1B 流水线气泡**：按层切分产生的首尾空闲时间占比 $\frac{p-1}{m+p-1}$，靠加大 Micro-batch $m$ 压扁。
+
 ## 1. 为什么必须解决它？（第一性原理与真实痛点）
 
 用第一性原理算一笔硬账：训练一个 **70B Dense 模型（如 Llama-3-70B）** 过 **15T Tokens**，所需总浮点运算量为 $C \approx 6 N D = 6 \times 70\times 10^9 \times 15\times 10^{12} = \mathbf{6.3 \times 10^{24}\text{ FLOPs}}$。
@@ -310,6 +342,8 @@ if __name__ == "__main__":
 - [ ] 面对具体集群（卡数、显存、NVLink/IB 带宽）与模型规模，能定量设计合理的 `(TP, PP, DP, ZeRO)` 方案
 
 ## 6. 单卡适配动手 Lab（写进 `./labs/`）
+
+> **TDD Kata 快速入口**：先在 `./labs/exercise.py` 实现 Ring-AllReduce 步进仿真、$\alpha$-$\beta$ 延迟公式与 Megatron TP MLP，再运行 `python scripts/run-labs.py --node nccl-3d-parallel`（`--mode bugs` 复现先行切过 GeLU 崩塌与 PCIe 延迟悬崖）。
 
 ### Lab 1：单机多进程 Ring-AllReduce + Megatron TP/SP 闭环验证（`./labs/lab1_ring_and_tp.py`）
 1. **实验步骤**：先跑通第 3 节的 4 进程 `ring_allreduce_demo.py` 与 2/4 进程 `megatron_tp_mlp_demo.py`；随后进阶改造 `MegatronTPMLP`：① 补全 **Bias 项**的正确切分与归约（思考：`RowParallel` 的 Bias 必须在 `AllReduce` **之后**加一次，否则会被重复加 `world` 倍！）；② 在 MLP 入口加一层 `LayerNorm` 并改造为 **Sequence Parallelism**（入口 `AllGather` 替代 `_CopyToTP`，出口 `ReduceScatter` 替代 `_ReduceFromTP`），验证前向与全梯度误差 `< 1e-5`。

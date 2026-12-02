@@ -16,6 +16,35 @@ deliverable: 在单卡/LeetGPU 完成 CUDA 并行归约与 Shared Memory Tiled G
 
 > **为什么要学**：Triton 帮你屏蔽了线程块内调度与 Shared Memory 布局，但要真正理解高性能算子库（cuBLAS / CUTLASS / FlashInfer）逼近硬件屋顶线的底层机制，并打穿 AI Infra 面试高频的“手撕 CUDA 算子”环节，必须亲手把 **Parallel Reduction** 和 **Tiled + Register-Blocked GEMM** 调到极致。
 
+## 0. 5 分钟零基础直觉（生活类比 + 极简可跑玩具）
+
+- **一句话人话本质**：手写高性能 CUDA 矩阵乘的秘诀就是“层层囤货 + 错峰取货”——把数据先搬到片上共享内存（SMEM）、再囤进线程贴身寄存器里反复复用，同时用 `+1` 列偏移彻底避免 32 人同时堵在同一个储物柜门口。
+- **生活类比**：假设 32 个工人在 **32 个并排的储物柜（Bank 0–31）** 里取零件。如果图纸按每行 32 格整齐摆好，大家横向读一行时，0 号拿 0 号柜、1 号拿 1 号柜……一拍同时完成；可一旦要**竖着读同一列**，0 号、32 号、64 号……全挤在 **0 号储物柜**门口排长队，32 个人被迫排队拿 32 轮（**32-way Bank Conflict**）！天才又朴素的解法是：每行故意多留 1 个空位变成 **33 格（`tile[32][33]`）**，瞬间第 0、1、2… 人自动错开到 0、1、2… 号柜，零排队一拍取完！
+- **15 行零依赖可跑玩具**（1 秒亲眼验证 `tile[32][32]` 32 路大堵车 vs `tile[32][33]` 零冲突）：
+
+```python
+from collections import Counter
+
+def bank_conflict_way(stride):
+    # 32 个线程竖着读取第 0 列：第 tx 个线程访问偏移 tx * stride，映射到 32 个 Bank
+    banks = [(tx * stride) % 32 for tx in range(32)]
+    return max(Counter(banks).values()), len(set(banks))
+
+for name, stride in [("无 Padding tile[32][32]", 32), ("+1 Padding tile[32][33]", 33)]:
+    way, active = bank_conflict_way(stride)
+    print(f"{name} -> 最大冲突路数 = {way:>2}-way | 同时干活的 Bank = {active:>2}/32")
+
+# 顺便看并行树形归约：1024 个数串行加要 1023 步，折半树形只要 log2(1024) = 10 步！
+n, steps = 1024, 0
+while n > 1: n //= 2; steps += 1
+print(f"1024 元素树形归约仅需 {steps} 轮折半合并！")
+```
+
+- **进入本节前记住这 3 个词**：
+  1. **Bank Conflict（存储体冲突）**：32 个线程撞进同一个 Shared Memory Bank 取不同地址，被迫排队串行；
+  2. **Tiling（分块复用）**：先从 HBM 搬一块进 SMEM，再搬一小块进寄存器，把每字节数据榨干几十倍；
+  3. **Warp Shuffle**：同 Warp 32 个线程直接隔空互传寄存器数据，绕过 Shared Memory 与同步屏障。
+
 ## 1. 为什么必须解决它？（第一性原理与真实痛点）
 
 以一块典型的单卡 **RTX 4090**（FP32 峰值 $82.6\text{ TFLOPS}$，GDDR6X 显存带宽 $1.008\text{ TB/s}$）与数据中心 **H100 SXM**（FP32 $67\text{ TFLOPS}$ / BF16 Tensor Core $989\text{ TFLOPS}$，HBM3 $3.35\text{ TB/s}$）为例，计算其 FP32 Roofline 拐点（Ridge Point）：
@@ -341,6 +370,8 @@ if __name__ == "__main__":
 - [ ] 熟练使用 `torch.utils.cpp_extension.load_inline` 将自定义 CUDA C++ Kernel 接入 PyTorch 并做严谨计时
 
 ## 6. 单卡适配动手 Lab（写进 `./labs/`）
+
+> **TDD Kata 快速入口**：先在 `./labs/exercise.py` 实现分块 Tiled GEMM、32-Bank 冲突检测器与并行树形归约，再运行 `python scripts/run-labs.py --node cuda-gemm-opt`（`--mode bugs` 复现 32-way Bank Conflict 与分块越界脏值）。
 
 ### Lab 1：Warp Shuffle 并行归约带宽极限挑战（`./labs/lab1_warp_reduction.py`）
 1. **实验步骤**：基于 `load_inline` 在单卡上实现 3 个版本的 Sum Reduction：① 朴素交错寻址 SMEM 归约；② 顺序寻址 SMEM 归约；③ Grid-Stride + `__shfl_down_sync` 归约。在 $N = 2^{24}, 2^{26}$ 两个尺寸上对比有效带宽（GB/s）并与 `torch.sum` 对照。

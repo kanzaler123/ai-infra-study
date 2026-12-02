@@ -16,6 +16,36 @@ deliverable: 精读 nano-vllm/mini-sglang 调度核心并手写支持动态入�
 
 > **定位**：PagedAttention 把显存利用率拉到了 96%+，但如果调度器依然按“整批同进同出”的**静态批处理**运行，GPU 仍会在短请求傻等长请求的木桶效应里大量空转。**连续批处理（Continuous / Iteration-level Batching）**、**分块预填充（Chunked Prefill）**、**抢占（Preemption）**与 **CPU-GPU 重叠调度**共同构成了现代 LLM 推理引擎的大脑。
 
+## 0. 5 分钟零基础直觉（生活类比 + 极简可跑玩具）
+
+- **一句话人话本质**：连续批处理（Continuous Batching）打破了“一车人必须等最慢那位办完才能全员下车”的僵化规矩，只要有人一回答完，空位下一毫秒就塞进新用户，让 GPU 永不空等。
+- **生活类比**：**Static Batching（静态批）** 像 4 人一组的旅游大巴：哪怕 3 位游客 2 分钟就买完票上车，全车也得原地熄火干等第 4 位逛 20 分钟的游客回来才发车下一批；**Continuous Batching（连续批）** 像旋转寿司吧台（4 个座位）：谁吃完立刻结账离开，门口排队的下一位顾客马上落座开吃，吧台座无虚席，整天翻台率直接翻倍！
+- **16 行零依赖可跑玩具**（4 条长短不一的请求在 2 槽位上跑静态批 vs 连续批的步数对比）：
+
+```python
+reqs = [2, 12, 2, 10]  # 4 位客人的生成步数（2 短 2 长）
+
+# 静态批（每 2 人锁死一组，短的必须陪长的空等）
+static_steps = max(reqs[0], reqs[1]) + max(reqs[2], reqs[3])
+static_util  = sum(reqs) / (static_steps * 2)
+
+# 连续批（谁归零立刻补下一位）
+slots, queue, cont_steps = [reqs[0], reqs[1]], reqs[2:], 0
+while any(s > 0 for s in slots) or queue:
+    slots = [max(0, s - 1) for s in slots]
+    for i in range(2):
+        if slots[i] == 0 and queue:
+            slots[i] = queue.pop(0)
+    cont_steps += 1
+print(f"Static Batching    : {static_steps:>2} 步 | 槽位利用率 {static_util*100:5.1f}%")
+print(f"Continuous Batching: {cont_steps:>2} 步 | 槽位利用率 {sum(reqs)/(cont_steps*2)*100:5.1f}%")
+```
+
+- **进入本节前记住这 3 个词**：
+  1. **Iteration-Level Scheduling（迭代级调度）**：按“每吐 1 个 Token”而非“整条请求结束”为单位重新组批；
+  2. **Padding Bubble（木桶空泡）**：静态批中短请求早早结束却被迫陪长请求空转浪费的算力槽位；
+  3. **Chunked Prefill（分块预填充）**：把巨长提问切片穿插进逐字生成，防止新来长请求卡死老用户。
+
 ## 1. 为什么必须解决它？（第一性原理与真实痛点）
 
 在传统视觉或 BERT 推理中，输入输出尺寸固定，Static Batching 把 $B$ 个样本凑成一组一起跑完毫无问题。但 LLM 生成长度具有剧烈的**长尾随机性**（有的用户只问“是或否”吐 8 个 Token，隔壁用户在写 2,048 Token 的代码）。
@@ -296,6 +326,8 @@ if __name__ == "__main__":
 - [ ] 理解为什么需要把 Tokenizer/Detokenizer 拆出主进程并做 **CPU-GPU Overlap Scheduling**（一步前瞻消除 GPU 气泡）
 
 ## 6. 单卡动手 Lab（写进 ./labs/）
+
+> **TDD Kata 快速入口**：先在 `./labs/exercise.py` 实现静态批、迭代级连续批与 Chunked Prefill 调度器，再运行 `python scripts/run-labs.py --node continuous-batching`（`--mode bugs` 复现长短混排空泡与长 Prompt 尖刺）。
 
 ### Lab 1：精读 `nano-vllm` 调度闭环并手绘端到端时序图
 1. Clone `GeeeekExplorer/nano-vllm`，逐行阅读 `llm_engine.py` → `scheduler.py` → `block_manager.py` → `model_runner.py`。

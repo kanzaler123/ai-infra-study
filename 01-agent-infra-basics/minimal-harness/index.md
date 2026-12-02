@@ -16,6 +16,35 @@ deliverable: 整合状态机、MCP 网关、Context 编译器与记忆库，跑�
 
 > **核心定位**：这是阶段 1 的收官验收节点——把前面拆开深挖的 6 块积木（显式 FSM、流式工具解析、上下文编译器、MCP 协议、工具网关、混合记忆库）装配成一套属于你自己的 **Minimal Agent Harness（nano-Claude Code 级内核）**。整合的目的不是写一堆胶水代码，而是用真实的端到端多轮任务检验**模块边界是否清爽、依赖是否可替换、瓶颈是否可观测**，并为阶段 2 的持久化断点续跑、安全沙箱与 OTel 链路追踪打下整洁地基。
 
+## 0. 5 分钟零基础直觉（生活类比 + 极简可跑玩具）
+
+- **一句话大白话本质**：把前 6 节拆开造好的发动机、方向盘、油表和刹车，通过干净的接口插槽拼成一辆“想换引擎只换插座、踩油门全程有仪表盘记录”的最小整车（Minimal Harness）。
+- **生活类比**：装一台台式机时，主板、CPU、显卡、电源各走标准插槽（Protocol 接口），而不是把电线焊死成一团浆糊。哪天你想把云端大模型换成单卡本地 vLLM，只需换插一块“模型卡”，状态机、预算表和工具安全门禁一行代码不用动！
+- **极简可跑玩具（17 行体验“可替换组件 + 预算表 + 事件流整车装配”）**：
+
+```python
+tools = {"read_cfg": lambda a: f"{a['f']}:kv_block=16"}
+events, tokens, max_tokens = [], 0, 500
+def fake_llm(step: int, msgs: list[str]) -> tuple[str, dict | None, int]:
+    return ("read_cfg", {"f": "vllm.yaml"}, 200) if step == 1 else ("done", {"ans": msgs[-1]}, 180)
+
+msgs = ["审计 vllm 配置"]
+for step in range(1, 6):
+    action, arg, cost = fake_llm(step, msgs)
+    tokens += cost
+    events.append((step, action, tokens))
+    if tokens > max_tokens:
+        print("FAILED: budget_exceeded"); break
+    if action == "done":
+        print("COMPLETED:", arg["ans"], "| events:", events); break
+    msgs.append(tools[action](arg))
+```
+
+- **进入本节前记住这 3 个词**：
+  1. **依赖反转（Ports & Adapters）**：核心循环只认抽象接口不写死具体 SDK，零网络 Mock 就能毫秒级测全链路。
+  2. **预算守卫（BudgetGuard）**：把最大步数、总 Token、总美元费用统一收口，超任意一项立刻熔断停机。
+  3. **统一事件流与资源栈**：所有状态迁移通过回调事件对外广播，所有外部连接用 `AsyncExitStack` 后进先出零泄漏回收。
+
 ## 1. 为什么必须解决它？（第一性原理与真实痛点）
 
 单独写好 6 个脚本很容易，但一拼成完整系统，缺乏架构边界的设计立刻就会演变成难以维护的“泥球（Big Ball of Mud）”：
@@ -323,6 +352,8 @@ if __name__ == "__main__":
 - [ ] 能基于 5 个真实多轮端到端任务的实测数据，定位延迟与 Token 瓶颈并清晰识别进入阶段 2 需要补齐的能力缺口
 
 ## 6. 本地动手 Lab（写进 `./labs/`）
+
+> **Kata 快速开练（红→绿 TDD）**：打开 `./labs/exercise.py` 补全 `# TODO(Kata)`，运行 `python scripts/run-labs.py --node minimal-harness` 验证（参考实现 `--mode solution --no-record`，故障演练 `--mode bugs`）。
 
 ### Lab 1：装配 `mini_harness/` 标准分层包与后端一键切换
 1. 在 `./labs/mini_harness/` 下组织清晰目录结构：`runtime.py`（FSM）、`llm_openai_compat.py`（原生 HTTP+SSE 解析）、`compiler.py`（上下文编译与外置句柄）、`mcp_client.py`（stdio MCP 客户端）、`gateway.py`（权限/审批/限流/熔断/脱敏）、`memory.py`（SQLite FTS5 + 向量 + RRF）、`cli.py`（入口与事件渲染）。

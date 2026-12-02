@@ -3,8 +3,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   buildFilePayload,
+  buildFsrsCardSeed,
   buildSearchCorpus,
   buildWorkspaceSnapshot,
+  readGlossary,
+  readRepoAbsorptions,
   resolveWorkspacePath,
 } from './lib/workspace.mjs';
 
@@ -118,6 +121,15 @@ function main() {
 
   const corpus = buildSearchCorpus(WORKSPACE_ROOT, snapshot);
   writeJson(path.join(DIST_DIR, 'data', 'search-index.json'), corpus);
+
+  const glossary = readGlossary(WORKSPACE_ROOT);
+  writeJson(path.join(DIST_DIR, 'data', 'glossary.json'), glossary);
+
+  const repoAbsorptions = readRepoAbsorptions(WORKSPACE_ROOT);
+  writeJson(path.join(DIST_DIR, 'data', 'repo-absorptions.json'), repoAbsorptions);
+
+  const fsrsCards = buildFsrsCardSeed(WORKSPACE_ROOT, snapshot);
+  writeJson(path.join(DIST_DIR, 'data', 'fsrs-cards.json'), { cards: fsrsCards });
 
   const elapsed = ((Date.now() - t0) / 1000).toFixed(2);
   console.log(`✓ 静态 GitHub Pages 站点构建完成 (${elapsed}s)`);

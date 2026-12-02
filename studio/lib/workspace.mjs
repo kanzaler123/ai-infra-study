@@ -7,13 +7,31 @@ import hljs from 'highlight.js';
 
 export const STAGES = [
   {
+    id: '00a-zero-foundations',
+    shortLabel: '阶段 0A',
+    title: '零基础编程与系统启蒙',
+    subtitle: '从 0 起跑：Shell/Git/uv、Python 工程、二进制浮点、HTTP/API、CPU vs GPU 与测试排错',
+    track: 'zero',
+    trackLabel: '零基础起跑梯 (0→20)',
+    order: 0,
+  },
+  {
+    id: '00b-llm-from-scratch',
+    shortLabel: '阶段 0B',
+    title: '数学直觉与手写 LLM',
+    subtitle: '20→40 跨越：矩阵与交叉熵、micrograd 自动微分、BPE 分词、RoPE 自注意力与 250 行现代 LLM',
+    track: 'zero',
+    trackLabel: '零基础起跑梯 (20→40)',
+    order: 1,
+  },
+  {
     id: '00-foundations',
-    shortLabel: '阶段 0',
-    title: '共同基础',
+    shortLabel: '阶段 0C',
+    title: '双轨系统底层底座',
     subtitle: 'Python 异步并发、Linux/容器隔离与 PyTorch/C++ 底层补课',
     track: 'foundation',
-    trackLabel: '共同基础层',
-    order: 0,
+    trackLabel: '双轨共同底座 (40→55)',
+    order: 2,
   },
   {
     id: '01-agent-infra-basics',
@@ -22,7 +40,7 @@ export const STAGES = [
     subtitle: '显式状态机、Tool Calling、MCP 协议、工具网关、上下文编译与混合记忆',
     track: 'agent',
     trackLabel: 'Agent Infra 轨',
-    order: 1,
+    order: 3,
   },
   {
     id: '02-agent-infra-advanced',
@@ -31,7 +49,7 @@ export const STAGES = [
     subtitle: 'Durable 断点续跑、多 Agent 编排、安全沙箱与暖池、OTel 追踪与 Eval 门禁',
     track: 'agent',
     trackLabel: 'Agent Infra 轨',
-    order: 2,
+    order: 4,
   },
   {
     id: '03-ai-infra-basics',
@@ -40,7 +58,7 @@ export const STAGES = [
     subtitle: 'GPU/CUDA 模型、Roofline 算术、Triton 算子融合与单卡推理引擎',
     track: 'ai',
     trackLabel: 'AI Infra 轨',
-    order: 3,
+    order: 5,
   },
   {
     id: '04-ai-infra-advanced',
@@ -49,7 +67,7 @@ export const STAGES = [
     subtitle: 'CUDA/FlashAttention、Chunked Prefill/量化/投机解码、分布式训练与 nsys/ncu',
     track: 'ai',
     trackLabel: 'AI Infra 轨',
-    order: 4,
+    order: 6,
   },
   {
     id: '05-capstone-and-internship',
@@ -58,11 +76,91 @@ export const STAGES = [
     subtitle: 'Agentic Serving & 受限解码 & Agentic RL、简历级融合项目与实习面试冲刺',
     track: 'convergence',
     trackLabel: '跨方向融合层',
-    order: 5,
+    order: 7,
   },
 ];
 
 export const WIDGET_REGISTRY = {
+  'computer-bits-mem': {
+    id: 'float-bit-explorer',
+    title: 'FP32 / BF16 / FP16 / FP8 / MXFP4 浮点位拆解器',
+    subtitle: '点击翻转符号/指数/尾数位，直观观察精度截断、FP16 65504 上溢与微缩放块量化误差',
+  },
+  'micrograd-autograd': {
+    id: 'autograd-dag-sim',
+    title: 'Micrograd 计算图前反向自动微分步进器',
+    subtitle: '逐步演练菱形图链式法则反向传播，对比正确 += 梯度累加与经典 = 覆写 Bug',
+  },
+  'self-attention-rope': {
+    id: 'attention-heatmap-sim',
+    title: 'Self-Attention 因果掩码、温度与 RoPE 旋转可视化器',
+    subtitle: '实时拖动温度与因果掩码开关观察注意力热力图，直观验证 RoPE 相对距离不变性',
+  },
+  'modern-transformer': {
+    id: 'attention-heatmap-sim',
+    title: '现代 Transformer 注意力权重与 RoPE 几何交互实验室',
+    subtitle: '验证因果掩码、缩放点积与旋转位置编码如何协同支撑自回归语言建模',
+  },
+  'python-asyncio': {
+    id: 'event-loop-lag-sim',
+    title: 'Event Loop 单线程调度与 Loop Lag 阻塞波形仪',
+    subtitle: '实时注入 time.sleep 阻塞与 asyncio.to_thread 卸载，观察并发吞吐与抖动变化',
+  },
+  'cpp-memory-cache': {
+    id: 'cpu-cache-line-sim',
+    title: '64B Cache Line 命中热力图与伪共享 MESI 模拟器',
+    subtitle: '对比行主序/列主序/分块 Tiling 缓存命中率，交互观察双核伪共享乒乓失效',
+  },
+  'linux-process-mem': {
+    id: 'virtual-mem-mmu-sim',
+    title: '虚拟内存页表 MMU / TLB 与 cgroups v2 限额模拟器',
+    subtitle: '交互查表演练 VA→PA 地址翻译、TLB 命中与缺页中断，触发 OOM 137 退出码',
+  },
+  'container-primitives': {
+    id: 'virtual-mem-mmu-sim',
+    title: 'Linux 内存隔离与 cgroups v2 资源限额沙盘',
+    subtitle: '演练 memory.max OOM(137) 与 pids.max(EAGAIN) 拦截 Fork Bomb 的内核机制',
+  },
+  'torch-compile-stack': {
+    id: 'torch-compile-graph-sim',
+    title: 'TorchDynamo FX 图捕获、Graph Break 与 Inductor 融合可视化',
+    subtitle: '插拔 print() / .item() 触发 Graph Break，实时查看融合内核数与 HBM 流量节省',
+  },
+  'pytorch-profiler': {
+    id: 'torch-compile-graph-sim',
+    title: '算子融合与 Graph Break 对 HBM 访存的量化影响',
+    subtitle: '模拟 Eager 碎核发射 vs torch.compile 融合内核的显存带宽与启动开销对比',
+  },
+  'agent-loop-fsm': {
+    id: 'agent-runtime-sim',
+    title: 'Agent Runtime 状态机与容错步进模拟器',
+    subtitle: '逐步演练状态迁移、工具故障重试、上下文预算治理与 Checkpoint 恢复',
+  },
+  'durable-execution': {
+    id: 'agent-runtime-sim',
+    title: 'Durable Execution 崩溃恢复与零重复调用模拟器',
+    subtitle: '注入进程强杀故障，实时观察 WAL Checkpoint 如何跳过已完成步骤实现幂等续跑',
+  },
+  'context-compiler': {
+    id: 'context-budget-sim',
+    title: 'Context Token 预算编译、前缀保活与 RRF 融合模拟器',
+    subtitle: '拖动各段 Token 预算，观察前缀缓存命中、大输出外置句柄与 RRF 混合检索排序',
+  },
+  'hybrid-memory': {
+    id: 'context-budget-sim',
+    title: '混合检索 RRF 倒数排名融合与上下文注入预算器',
+    subtitle: '调节 BM25 与向量检索排名，直观理解 RRF 平滑融合与记忆窗口配额管理',
+  },
+  'mcp-protocol': {
+    id: 'mcp-a2a-inspector',
+    title: 'MCP & A2A 双协议 JSON-RPC 2.0 报文帧步进检查器',
+    subtitle: '逐帧拆解 MCP 握手/工具调用 isError 与 A2A Agent Card/异步 Task 协作协议',
+  },
+  'a2a-interop-protocol': {
+    id: 'mcp-a2a-inspector',
+    title: 'A2A 跨智能体互操作与 MCP 纵向总线双协议检查器',
+    subtitle: '切换对比 A2A Agent Card + Task 状态机与 MCP JSON-RPC 2.0 真实报文载荷',
+  },
   'gpu-architecture': {
     id: 'gpu-memory-hierarchy',
     title: 'GPU 存储层次与 Tiling 访存模拟器',
@@ -88,15 +186,50 @@ export const WIDGET_REGISTRY = {
     title: 'Continuous Batching & Chunked Prefill 调度模拟器',
     subtitle: '对比 Static Batching 与迭代级调度下的气泡浪费、TTFT 与 TPOT 表现',
   },
-  'agent-loop-fsm': {
-    id: 'agent-runtime-sim',
-    title: 'Agent Runtime 状态机与容错步进模拟器',
-    subtitle: '逐步演练状态迁移、工具故障重试、上下文预算治理与 Checkpoint 恢复',
+  'triton-kernels': {
+    id: 'online-softmax-tiler',
+    title: '片上 SRAM 分块归约与 Online Softmax 步进可视化',
+    subtitle: '逐块观察最大值动态重缩放与单遍 HBM 读写如何把带宽利用率推至物理上限',
   },
-  'durable-execution': {
-    id: 'agent-runtime-sim',
-    title: 'Durable Execution 崩溃恢复与零重复调用模拟器',
-    subtitle: '注入进程强杀故障，实时观察 WAL Checkpoint 如何跳过已完成步骤实现幂等续跑',
+  'flash-attention': {
+    id: 'online-softmax-tiler',
+    title: 'FlashAttention Online Softmax 逐 Tile 重缩放模拟器',
+    subtitle: '在 Tile 3 注入极大离群值，亲眼见证 Online Softmax 零误差重缩放且零 O(N²) 显存',
+  },
+  'train-memory-zero': {
+    id: 'zero-4d-parallel-sim',
+    title: 'ZeRO-1/2/3 与 4D 并行单卡显存/通信交互沙盘',
+    subtitle: '自由组合 7B/70B/671B 模型与 ZeRO/TP/PP/CP，实时核对 80GB HBM 红线与通信开销',
+  },
+  'nccl-3d-parallel': {
+    id: 'zero-4d-parallel-sim',
+    title: '3D / 4D 分布式并行显存切分与集合通信计算沙盘',
+    subtitle: '量化对比 DP/ZeRO、TP AllReduce 与 PP 气泡在多机多卡规模下的真实权衡',
+  },
+  'moe-cp-scaling': {
+    id: 'dualpipe-moe-sim',
+    title: 'DualPipe 零气泡甘特图与 MoE 优惠券陷阱/Aux-Free 模拟器',
+    subtitle: '对比 1F1B 与 DualPipe 双向通信重叠，实时计算单专家有效 Batch 与动态偏置收敛',
+  },
+  'quant-spec-decode': {
+    id: 'quant-spec-curve-sim',
+    title: 'W4A16/FP8 量化收益拐点与投机解码加速比双实验室',
+    subtitle: '绘制不同 Batch 下的量化 Roofline 交叉拐点，并动态调节 (α, γ, c) 测投机解码收益',
+  },
+  'chunked-pd-serving': {
+    id: 'pd-disagg-router-sim',
+    title: 'Chunked Prefill、PD 分离与集群 Prefix-Aware 路由沙盘',
+    subtitle: '对比共卡、分块预填充与 PD 分离下的 P99 TTFT/TPOT，以及多实例 KV 命中路由',
+  },
+  'cluster-routing-epd': {
+    id: 'pd-disagg-router-sim',
+    title: 'Dynamo / llm-d 集群前缀感知路由与 PD/EPD 分离模拟器',
+    subtitle: '模拟 4 副本集群下轮询 vs Prefix-Aware Radix 路由的 KV 命中率与尾延迟差距',
+  },
+  'agentic-rl-infra': {
+    id: 'grpo-loss-mask-sim',
+    title: 'Agentic GRPO 多轮轨迹与 Observation loss_mask 诊断器',
+    subtitle: '一键注入 Off-by-1 移位错位与漏掩码 Bug，直观定位策略梯度污染 Token',
   },
 };
 
@@ -104,15 +237,42 @@ export const STUDIO_STATE_FILENAME = '.studio-state.json';
 
 export function readStudioState(workspaceRoot) {
   const statePath = path.join(workspaceRoot, STUDIO_STATE_FILENAME);
-  if (!fs.existsSync(statePath)) return { quizPassed: {}, labVerified: {} };
+  if (!fs.existsSync(statePath)) {
+    return {
+      quizPassed: {},
+      labVerified: {},
+      fsrs: { cards: {}, reviewedToday: 0, lastDay: '' },
+      drillStats: { total: 0, correct: 0, streak: 0, bestStreak: 0 },
+    };
+  }
   try {
     const parsed = JSON.parse(fs.readFileSync(statePath, 'utf8'));
     return {
       quizPassed: parsed.quizPassed && typeof parsed.quizPassed === 'object' ? parsed.quizPassed : {},
       labVerified: parsed.labVerified && typeof parsed.labVerified === 'object' ? parsed.labVerified : {},
+      fsrs: parsed.fsrs && typeof parsed.fsrs === 'object'
+        ? {
+            cards: parsed.fsrs.cards && typeof parsed.fsrs.cards === 'object' ? parsed.fsrs.cards : {},
+            reviewedToday: Number(parsed.fsrs.reviewedToday || 0),
+            lastDay: String(parsed.fsrs.lastDay || ''),
+          }
+        : { cards: {}, reviewedToday: 0, lastDay: '' },
+      drillStats: parsed.drillStats && typeof parsed.drillStats === 'object'
+        ? {
+            total: Number(parsed.drillStats.total || 0),
+            correct: Number(parsed.drillStats.correct || 0),
+            streak: Number(parsed.drillStats.streak || 0),
+            bestStreak: Number(parsed.drillStats.bestStreak || 0),
+          }
+        : { total: 0, correct: 0, streak: 0, bestStreak: 0 },
     };
   } catch {
-    return { quizPassed: {}, labVerified: {} };
+    return {
+      quizPassed: {},
+      labVerified: {},
+      fsrs: { cards: {}, reviewedToday: 0, lastDay: '' },
+      drillStats: { total: 0, correct: 0, streak: 0, bestStreak: 0 },
+    };
   }
 }
 
@@ -122,6 +282,8 @@ export function writeStudioState(workspaceRoot, nextState) {
     updatedAt: new Date().toISOString(),
     quizPassed: nextState.quizPassed || {},
     labVerified: nextState.labVerified || {},
+    fsrs: nextState.fsrs || { cards: {}, reviewedToday: 0, lastDay: '' },
+    drillStats: nextState.drillStats || { total: 0, correct: 0, streak: 0, bestStreak: 0 },
   };
   fs.writeFileSync(statePath, JSON.stringify(payload, null, 2), 'utf8');
   return payload;
@@ -134,6 +296,7 @@ export const READ_ALLOWED_TOP = new Set([
   'papers',
   'inbox',
   'templates',
+  'projects',
   'README.md',
   'ROADMAP.md',
   'PROGRESS.md',
@@ -143,10 +306,82 @@ export const WRITE_ALLOWED_TOP = new Set([
   ...STAGE_IDS,
   'papers',
   'inbox',
+  'projects',
   'PROGRESS.md',
   'ROADMAP.md',
   'GITHUB_RESOURCES.md',
 ]);
+
+export function readGlossary(workspaceRoot) {
+  const glossaryPath = path.join(workspaceRoot, 'studio', 'data', 'glossary.json');
+  if (!fs.existsSync(glossaryPath)) return { version: 1, terms: [] };
+  try {
+    return JSON.parse(fs.readFileSync(glossaryPath, 'utf8'));
+  } catch {
+    return { version: 1, terms: [] };
+  }
+}
+
+export function readRepoAbsorptions(workspaceRoot) {
+  const repoPath = path.join(workspaceRoot, 'studio', 'data', 'repo-absorptions.json');
+  if (!fs.existsSync(repoPath)) return { version: 1, repos: [] };
+  try {
+    return JSON.parse(fs.readFileSync(repoPath, 'utf8'));
+  } catch {
+    return { version: 1, repos: [] };
+  }
+}
+
+export function buildFsrsCardSeed(workspaceRoot, snapshot) {
+  const cards = [];
+  for (const stage of snapshot.stages) {
+    for (const node of stage.nodes) {
+      const abs = path.join(workspaceRoot, node.indexPath);
+      if (!fs.existsSync(abs)) continue;
+      const raw = fs.readFileSync(abs, 'utf8');
+      const sec7Idx = raw.search(/^##\s+7\./m);
+      if (sec7Idx === -1) continue;
+      const sec7 = raw.slice(sec7Idx);
+      const qRe = /(?:^|\n)\d+\.\s+\*\*([\s\S]*?)\*\*\s*\r?\n+[\s\S]*?<details[^>]*>\s*<summary>[\s\S]*?<\/summary>([\s\S]*?)<\/details>/gi;
+      let m;
+      let idx = 0;
+      while ((m = qRe.exec(sec7)) !== null) {
+        const front = m[1].replace(/\s+/g, ' ').trim();
+        const back = m[2].replace(/\r\n/g, '\n').trim();
+        if (front && back) {
+          cards.push({
+            id: `quiz:${node.id}:${idx}`,
+            kind: 'quiz',
+            stageId: stage.id,
+            stageLabel: `${stage.shortLabel} · ${stage.title}`,
+            nodeId: node.id,
+            nodeTitle: node.title,
+            front,
+            back,
+            tags: [stage.id, node.id, 'self-check'],
+          });
+        }
+        idx += 1;
+      }
+    }
+  }
+
+  const glossary = readGlossary(workspaceRoot);
+  for (const t of glossary.terms || []) {
+    cards.push({
+      id: `term:${t.term.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
+      kind: 'glossary',
+      stageId: t.stageId || '00a-zero-foundations',
+      stageLabel: '术语白话速记',
+      nodeId: t.nodeId || '',
+      nodeTitle: `${t.term} (${t.zh})`,
+      front: `请用第一性原理和生活类比解释：${t.term}（${t.zh}）是什么？解决什么核心问题？`,
+      back: `${t.oneLiner}\n\n白话类比：${t.analogy}`,
+      tags: ['glossary', t.nodeId || 'core'],
+    });
+  }
+  return cards;
+}
 
 const EXT_TO_LANG = {
   '.py': 'python',
@@ -345,23 +580,24 @@ export function renderMarkdown(workspaceRoot, markdown, { filePath = '', isPaper
     });
   }
 
-  // Wrap numbered H2 sections (## 1. .. ## 7.) into tier-aware semantic blocks for L1/L2/L3 progressive reading
+  // Wrap numbered H2 sections (## 0. .. ## 7.) into true cognitive-depth blocks (L0/L1/L2/L3)
   const secMatches = [...html.matchAll(/<h2 id="sec-(\d+)"[^>]*>/gi)];
   if (secMatches.length >= 4) {
     const tierForSec = (num) => {
-      if (num === 1) return 'L1';
+      if (num === 0) return 'L0';
+      if (num === 1 || num === 2) return 'L1';
       if (num === 4) return 'L3';
-      if (num === 5 || num === 7) return 'verify';
       return 'L2';
     };
     const tierBadgeForSec = (num) => {
-      if (num === 1) return 'L1 · 概念入门';
-      if (num === 2) return 'L2 · 原理深挖';
-      if (num === 3) return 'L2 · 工程实战';
-      if (num === 4) return 'L3 · 源码与论文';
-      if (num === 5) return '验收 · 知识清单';
-      if (num === 6) return 'L2 · 动手实验';
-      if (num === 7) return '验收 · 过关自检';
+      if (num === 0) return 'L0 · 5 分钟零基础直觉';
+      if (num === 1) return 'L1 · 为什么必须解决';
+      if (num === 2) return 'L1 · 核心原理深挖';
+      if (num === 3) return 'L2 · 工程实战代码';
+      if (num === 4) return 'L3 · 开源书 × 源码 × 论文';
+      if (num === 5) return 'L2 · 知识掌握清单';
+      if (num === 6) return 'L2 · 红灯动手 Kata Lab';
+      if (num === 7) return 'L2 · 闭卷过关自检';
       return 'L2 · 扩展';
     };
 
@@ -373,13 +609,11 @@ export function renderMarkdown(workspaceRoot, markdown, { filePath = '', isPaper
       const secNum = Number(cur[1]);
       let chunk = html.slice(cur.index, next ? next.index : html.length);
 
-      // Extract plain heading text for collapsed summary bar
       const h2TextMatch = chunk.match(/<h2[^>]*>([\s\S]*?)<\/h2>/i);
       const secTitle = h2TextMatch ? h2TextMatch[1].replace(/<[^>]+>/g, '').trim() : `§${secNum}`;
       const tier = tierForSec(secNum);
       const badge = tierBadgeForSec(secNum);
 
-      // Tag quiz <details> inside §7 for interactive mastery tracking
       if (secNum === 7) {
         let qIdx = 0;
         chunk = chunk.replace(/<details(\s|>)/gi, (m, after) => {
@@ -409,24 +643,27 @@ export function countQuizDetails(markdown) {
 
 export function estimateReadingTime(markdown) {
   const secSplit = markdown.split(/^##\s+(?=\d+\.)/m);
+  let l0Chars = 0;
   let l1Chars = 0;
   let l2Chars = 0;
   let l3Chars = 0;
   for (const part of secSplit) {
     const m = part.match(/^(\d+)\./);
     if (!m) {
-      l1Chars += part.length;
+      l0Chars += part.length;
       continue;
     }
     const n = Number(m[1]);
-    if (n === 1 || n === 5 || n === 7) l1Chars += part.length;
+    if (n === 0) l0Chars += part.length;
+    else if (n === 1 || n === 2) l1Chars += part.length;
     else if (n === 4) l3Chars += part.length;
     else l2Chars += part.length;
   }
-  const l1Min = Math.max(15, Math.min(35, Math.round(l1Chars / 260 / 5) * 5 || 20));
-  const l2Min = Math.max(45, Math.min(180, Math.round((l2Chars / 180 + 35) / 15) * 15));
-  const l3Min = Math.max(30, Math.min(120, Math.round(l3Chars / 200 / 10) * 10 || 40));
-  return { l1Min, l2Min, l3Min };
+  const l0Min = Math.max(5, Math.min(10, Math.round(l0Chars / 220) || 5));
+  const l1Min = Math.max(15, Math.min(40, Math.round(l1Chars / 240 / 5) * 5 || 20));
+  const l2Min = Math.max(30, Math.min(150, Math.round((l2Chars / 180 + 25) / 15) * 15));
+  const l3Min = Math.max(20, Math.min(90, Math.round(l3Chars / 220 / 10) * 10 || 35));
+  return { l0Min, l1Min, l2Min, l3Min };
 }
 
 function readNodeLabStatus(nodeDir) {
@@ -439,7 +676,10 @@ function readNodeLabStatus(nodeDir) {
         passed: parsed.passed,
         total: parsed.total,
         failed: Math.max(0, parsed.total - parsed.passed),
+        mode: String(parsed.mode || 'exercise'),
+        todoStub: Boolean(parsed.todoStub),
         hardware: String(parsed.hardware || 'cpu'),
+        elapsedMs: parsed.elapsedMs ?? null,
         updatedAt: parsed.updatedAt || null,
       };
     }
@@ -455,14 +695,24 @@ export function computeNodeMastery(node, { quizPassedIndices = [], labManualVeri
   const quizDone = Math.min(quizTotal, quizPassedIndices.length);
   const quizRatio = quizTotal > 0 ? quizDone / quizTotal : 1;
 
+  const hasAutoLab = Boolean(node.hasAutoLab);
   let labRatio = 0;
   let labSummary = '尚未配置或运行 Lab';
+  let labMachineVerified = false;
   if (node.labStatus && node.labStatus.total > 0) {
     labRatio = node.labStatus.passed / node.labStatus.total;
-    labSummary = `自动测试 ${node.labStatus.passed}/${node.labStatus.total} 通过 (${node.labStatus.hardware})`;
-  } else if (labManualVerified) {
+    labMachineVerified = node.labStatus.passed === node.labStatus.total && !node.labStatus.todoStub;
+    labSummary = labMachineVerified
+      ? `✓ exercise.py 自动单测 ${node.labStatus.passed}/${node.labStatus.total} 通过 (${node.labStatus.hardware})`
+      : node.labStatus.todoStub
+        ? `红灯待写：exercise.py 仍有未完成 TODO (${node.labStatus.passed}/${node.labStatus.total})`
+        : `exercise.py 测试 ${node.labStatus.passed}/${node.labStatus.total} 通过（待修复）`;
+  } else if (!hasAutoLab && labManualVerified) {
     labRatio = 1;
     labSummary = '已手动确认完成实验验收';
+  } else if (hasAutoLab) {
+    labRatio = 0;
+    labSummary = '待完成 exercise.py 并运行自动化单测';
   } else if (node.labs.length > 0) {
     labRatio = 0.25;
     labSummary = `已有 ${node.labs.length} 个实验文件，待运行测试`;
@@ -484,9 +734,9 @@ export function computeNodeMastery(node, { quizPassedIndices = [], labManualVeri
     outputSummary = `论文已读 ${papersDone}/${paperCount}（待写笔记）`;
   }
 
-  const checklistScore = Math.round(checklistRatio * 35);
-  const quizScore = Math.round(quizRatio * 25);
-  const labScore = Math.round(labRatio * 25);
+  const checklistScore = Math.round(checklistRatio * 30);
+  const quizScore = Math.round(quizRatio * 20);
+  const labScore = Math.round(labRatio * 35);
   const outputScore = Math.round(outputRatio * 15);
   const score = Math.min(100, checklistScore + quizScore + labScore + outputScore);
 
@@ -504,15 +754,18 @@ export function computeNodeMastery(node, { quizPassedIndices = [], labManualVeri
     missing.push('建议在 notes/ 沉淀 1 篇个人总结或勾选相关论文');
   }
 
+  const labGateMet = !hasAutoLab || labMachineVerified;
+
   return {
     score,
     threshold: 75,
-    ready: score >= 75,
+    ready: score >= 75 && labGateMet,
+    labGateMet,
     missing,
     breakdown: {
-      checklist: { weight: 35, score: checklistScore, done: node.checklist.checked, total: node.checklist.total },
-      quiz: { weight: 25, score: quizScore, done: quizDone, total: quizTotal },
-      lab: { weight: 25, score: labScore, summary: labSummary, verified: labRatio >= 1 },
+      checklist: { weight: 30, score: checklistScore, done: node.checklist.checked, total: node.checklist.total },
+      quiz: { weight: 20, score: quizScore, done: quizDone, total: quizTotal },
+      lab: { weight: 35, score: labScore, summary: labSummary, verified: labRatio >= 1, machineVerified: labMachineVerified, hasAutoLab },
       output: { weight: 15, score: outputScore, summary: outputSummary },
     },
   };
@@ -648,7 +901,14 @@ function buildStageData(workspaceRoot, stageMeta) {
       : [];
 
     const notes = listDirFiles(workspaceRoot, path.join(nodeDir, 'notes'), { onlyMarkdown: true });
-    const labs = listDirFiles(workspaceRoot, path.join(nodeDir, 'labs'), { onlyMarkdown: false });
+    const labsDir = path.join(nodeDir, 'labs');
+    const labs = listDirFiles(workspaceRoot, labsDir, { onlyMarkdown: false });
+    const labNames = new Set(labs.map((f) => f.name));
+    const hasAutoLab = labNames.has('test_correctness.py');
+    const hasExercise = labNames.has('exercise.py');
+    const hasSolution = labNames.has('solution.py');
+    const hasBugs = labNames.has('bugs.py');
+    const hasL0 = /^##\s+0\./m.test(parsed.content);
     const checklist = countCheckboxes(parsed.content);
     const quizCount = countQuizDetails(parsed.content);
     const estTime = estimateReadingTime(parsed.content);
@@ -681,6 +941,11 @@ function buildStageData(workspaceRoot, stageMeta) {
       indexPath: `${stageMeta.id}/${dirEntry.name}/index.md`,
       notes,
       labs,
+      hasAutoLab,
+      hasExercise,
+      hasSolution,
+      hasBugs,
+      hasL0,
       labStatus,
       checklist,
       quizCount,
@@ -1201,6 +1466,8 @@ export function buildWorkspaceSnapshot(workspaceRoot) {
       readmePath: 'inbox/README.md',
       notes: inboxNotes,
     },
+    fsrs: studioState.fsrs,
+    drillStats: studioState.drillStats,
   };
 }
 
@@ -1255,19 +1522,22 @@ export function exportProgressSnapshot(workspaceRoot) {
   }
 
   return {
-    schema: 'ai-infra-studio-progress-v2',
+    schema: 'ai-infra-studio-progress-v3',
     exportedAt: new Date().toISOString(),
     source: 'local-workspace',
     statuses,
     checkboxes,
     quizPassed: studioState.quizPassed || {},
     labVerified: studioState.labVerified || {},
+    fsrs: studioState.fsrs || { cards: {}, reviewedToday: 0, lastDay: '' },
+    drillStats: studioState.drillStats || { total: 0, correct: 0, streak: 0, bestStreak: 0 },
   };
 }
 
 export function buildFilePayload(workspaceRoot, normalizedPath, absPath, { staticMode = false } = {}) {
   const content = fs.readFileSync(absPath, 'utf8');
   const isMd = normalizedPath.toLowerCase().endsWith('.md');
+  const keepRawInStatic = normalizedPath.includes('/labs/') && normalizedPath.toLowerCase().endsWith('.py');
   let frontmatter = null;
   let body = content;
   if (isMd && content.startsWith('---')) {
@@ -1289,7 +1559,7 @@ export function buildFilePayload(workspaceRoot, normalizedPath, absPath, { stati
   return {
     path: normalizedPath,
     isMarkdown: isMd,
-    content: staticMode ? '' : content,
+    content: staticMode && !keepRawInStatic ? '' : content,
     frontmatter,
     html,
     editable: staticMode ? false : Boolean(resolveWorkspacePath(workspaceRoot, normalizedPath, 'write')),

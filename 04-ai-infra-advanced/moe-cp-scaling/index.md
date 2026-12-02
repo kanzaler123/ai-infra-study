@@ -16,6 +16,34 @@ deliverable: 拆解 Ring Attention/Ulysses CP 与 DeepSeek-V3 MoE EP/DualPipe �
 
 > **为什么要学**：2024–2026 年的旗舰大模型已全面转向 **超长上下文（128K–1M+）** 与 **稀疏混合专家 MoE（如 DeepSeek-V3 / Qwen3-MoE）**。仅懂传统的 Dense 3D 并行已不足以驾驭当代千卡训练与高并发部署，**Context Parallelism（CP）** 与 **Expert Parallelism（EP）+ 极端通信掩盖** 是现代 AI Infra 最前沿的核心护城河。
 
+## 0. 5 分钟零基础直觉（生活类比 + 极简可跑玩具）
+
+- **一句话人话本质**：超长上下文（Context Parallel）靠“首尾对称配对（ZigZag）”把下三角注意力切得四张卡干活一样多；稀疏大专家模型（MoE）靠“只叫 8 位对口专家干活”省 95% 算力，但必须防热点专家累死和低并发下每专家分不到足够活干。
+- **生活类比**：
+  - **ZigZag Ring Attention**：4 名老师要批改一本从简单（第 1 章只需看前 1 页）到极难（第 8 章要核对前 8 页）的作业。若按顺序分给 4 人（`{1,2}, {3,4}, {5,6}, {7,8}`），4 号老师工作量是 1 号的 **7 倍**！只要首尾配对分给 `{1,8}, {2,7}, {3,6}, {4,5}`，每人难度之和都是 **9**，瞬间绝对公平！
+  - **MoE 专家并行**：一家 256 位专科医生的超级医院（DeepSeek-V3），每位病人只挂 8 个对口科室（省 95% 诊费）。但如果分诊台总把人往 3 号网红医生那儿塞就会大堵车，DeepSeek 给过载医生临时微调挂号优先级偏置（Aux-Free Balancing），不干扰医术就让全院诊室负荷拉平！
+- **16 行零依赖可跑玩具**（1 秒看到顺序切分 7× 失衡 vs ZigZag 1.00× 绝对均衡 + MoE 单专家 Batch 稀释）：
+
+```python
+# 1. Causal 下三角计算量：8 个连续块的积分面积依次为 0.5, 1.5, ..., 7.5
+blocks = [i + 0.5 for i in range(8)]
+contig = [blocks[2*r] + blocks[2*r+1] for r in range(4)]           # {0,1}, {2,3}, {4,5}, {6,7}
+zigzag = [blocks[r] + blocks[7-r] for r in range(4)]               # {0,7}, {1,6}, {2,5}, {3,4}
+print(f"顺序切分各卡工作量: {contig} -> 最忙/最闲 = {max(contig)/min(contig):.2f}x (严重木桶!)")
+print(f"ZigZag  各卡工作量: {zigzag} -> 最忙/最闲 = {max(zigzag)/min(zigzag):.2f}x (完美均衡!)")
+
+# 2. MoE Decode 稀释：256 专家选 Top-8，全局并发 128 时每专家只分到多少 Token？
+E, K, B_global = 256, 8, 128
+b_expert = B_global * K / E
+p_active = 1 - (1 - K / E) ** B_global
+print(f"MoE B_global={B_global} -> 单专家期望仅 {b_expert:.1f} tok，但 {E*p_active:.0f}/{E} 个专家都要搬权重!")
+```
+
+- **进入本节前记住这 3 个词**：
+  1. **ZigZag Ring CP**：将长序列切成 $2P$ 块首尾对称配对，把 Causal 注意力的多卡负载从 7× 偏斜拉平到 1.0×；
+  2. **Aux-Free Load Balancing**：仅用动态偏置 $b_i$ 调节选专家排序而不碰加权权重，零梯度副作用解决路由坍塌；
+  3. **单专家有效 Batch（$B_{\text{expert}} = B_{\text{global}} K / E$）**：解释了为何 MoE 推理必须靠超大并发 EP 把专家拉回计算受限区。
+
 ## 1. 为什么必须解决它？（第一性原理与真实痛点）
 
 当代大模型演进撞上了两堵传统 Dense 3D 并行无法解决的硬墙：
@@ -327,6 +355,8 @@ if __name__ == "__main__":
 - [ ] 能用 $B_{\text{expert}} = B_{\text{global}} \cdot K / E$ 推导 MoE 推理为何需要 PD 分离 + 超大 EP 域来把专家 GEMM 拉回 Compute-bound
 
 ## 6. 单卡适配动手 Lab（写进 `./labs/`）
+
+> **TDD Kata 快速入口**：先在 `./labs/exercise.py` 实现 ZigZag Ring Attention、DeepSeek-V3 Aux-Free 均衡与 MoE 优惠券带宽模型，再运行 `python scripts/run-labs.py --node moe-cp-scaling`（`--mode bugs` 复现 7× 偏斜与路由坍塌）。
 
 ### Lab 1：单机多进程 Causal ZigZag Ring Attention 验证（`./labs/lab1_zigzag_ring_cp.py`）
 1. **实验步骤**：将第 3 节的模拟版升级为基于 `torch.distributed`（`gloo` 后端 4 进程，单机 CPU/GPU 均可跑）的真实多进程 Ring Attention：每步通过 `dist.irecv` + `dist.isend` 沿环真实传递 $K_j, V_j$ 块并累加 Online Softmax。对比顺序切分 vs ZigZag 切分在 `seq_len = 2048` 下 4 个进程的真实墙钟耗时、最大/最小负载比，并与单卡全序列 SDPA 对齐数值。

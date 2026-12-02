@@ -16,6 +16,32 @@ deliverable: 单卡注入 4 类典型性能反模式并用 nsys/ncu 逐一抓取
 
 > **为什么要学**：前面掌握的硬件、算子、推理调度与分布式并行理论，最终都要收敛到一个核心工程能力——**“丢给你一个跑得慢、抖动大甚至频繁掉卡的系统，你能不能在 10 分钟内用工具抓出真凶并一刀见血修复？”** 精通 `nsys` + `ncu` 性能手术刀与集群高速互联/容错常识，是 AI Infra 工程师区别于纸上谈兵的终极分水岭。
 
+## 0. 5 分钟零基础直觉（生活类比 + 极简可跑玩具）
+
+- **一句话人话本质**：`nvidia-smi` 显示 99% 利用率经常是假象——排查 GPU 慢的铁律是先用 **`nsys` 拍全景监控**看时间线上有没有大片空洞和排队（CPU 同步/小核气泡/通信阻塞），锁定罪魁算子后再用 **`ncu` 上显微镜**看它卡在算力、显存还是延迟。
+- **生活类比**：工厂总产值惨淡，但厂门口打卡机（`nvidia-smi`）显示“全天 99% 时间车间都亮着灯”！为什么？因为只要里头有 **1 名工人**慢吞吞地拧 1 颗螺丝，打卡机就报 100%！
+  - **`nsys`（全局时间线监控录像）**：拉出 24 小时流水线甘特图，一眼就能看见“每隔 2 分钟整条线就停电等老板签字（`cudaStreamSynchronize`）”或“卡车拉货期间车间全员发呆（未重叠的 NCCL 通信）”；
+  - **`ncu`（单工位高清显微镜）**：等锁定最慢的那台机器，再放大检查到底是因为传送带太窄（Memory-bound / 非合并访存）还是机器真的转冒烟了（Compute-bound）。
+- **16 行零依赖可跑玩具**（5 行算出两条时间线的“计算-通信重叠率”，一眼抓出未重叠的 NCCL 气泡）：
+
+```python
+# 模拟单步训练时间线 (单位 ms): 计算流 [0, 10], 通信流分别在串行 [10, 16] vs 异步重叠 [3, 9]
+def exposed_comm_ratio(comp_span, comm_span):
+    lo, hi = max(comp_span[0], comm_span[0]), min(comp_span[1], comm_span[1])
+    overlap = max(0.0, hi - lo)
+    comm_dur = comm_span[1] - comm_span[0]
+    return (comm_dur - overlap) / comm_dur
+
+for label, comm in [("串行未重叠 NCCL", (10.0, 16.0)), ("异步完全重叠 NCCL", (3.0, 9.0))]:
+    exp_pct = exposed_comm_ratio((0.0, 10.0), comm) * 100
+    print(f"{label} | 暴露通信气泡占比 = {exp_pct:5.1f}% -> {'告警: 需异步流/分桶重叠!' if exp_pct > 50 else '健康!'}")
+```
+
+- **进入本节前记住这 3 个词**：
+  1. **`nsys` 先行，`ncu` 手术**：先看全局时间线查空隙与同步，再针对单个热点 Kernel 看硬件计数器；
+  2. **SOL% 与 Warp Stall**：`ncu` 里双 SOL 都低代表 Latency-bound，`Long Scoreboard` 指向访存慢，`Math Pipe` 才是满载；
+  3. **GPUDirect RDMA**：网卡绕过 CPU 和主机内存直接读写远端 GPU 显存，是跨机多卡不掉速的生命线。
+
 ## 1. 为什么必须解决它？（第一性原理与真实痛点）
 
 生产环境中最经典的幻觉就是盯着 `nvidia-smi` 看：**`GPU-Util = 99%`，可一算实际训练 MFU 只有可怜的 `12%`！**
@@ -350,6 +376,8 @@ Meta 披露的 **16,384 张 H100 连续 54 天预训练** 确立了现代大规�
 - [ ] 能用 `BusBW = AlgBW * 2*(N-1)/N` 校验 `nccl-tests` 实测是否跑满硬件标称带宽
 
 ## 6. 单卡适配动手 Lab（写进 `./labs/`）
+
+> **TDD Kata 快速入口**：先在 `./labs/exercise.py` 实现区间并集/重叠计算与 4 大性能反模式自动诊断器，再运行 `python scripts/run-labs.py --node nsys-ncu-cluster`（`--mode bugs` 复现 99% 假利用率与串行 NCCL 气泡）。
 
 ### Lab 1：单卡 4 大反模式埋雷与 `nsys` 手术台（`./labs/lab1_nsys_antipattern_clinic.py`）
 1. **实验步骤**：用 `nsys profile -t cuda,nvtx,osrt --capture-range=cudaProfilerApi` 抓取第 3 节 `nsys_antipattern_clinic.py` 的完整 Trace；用桌面端 **Nsight Systems GUI** 打开 `.nsys-rep` 文件，按 NVTX 区间放大对比 4 组 `BAD` 与 `GOOD`，逐一截图标注：① `cudaStreamSynchronize` 阻塞条；② 40 个碎片小 Kernel vs 单个 `cudaGraphLaunch`；③ Pageable H2D 与计算串行 vs 独立 Stream 重叠；④ `cudaMalloc/Free` 全局停顿毛刺，整理出完整优化前后耗时对照表。

@@ -16,6 +16,34 @@ deliverable: 单卡实测 W4A16(AWQ)/FP8 量化在不同 batch 下的收益拐�
 
 > **为什么要学**：回到 Roofline 第一性原理——LLM 推理的 Decode 阶段死死卡在 HBM 显存带宽上。对于单用户或小并发低延迟场景，在硬件带宽无法改变的前提下，打破物理延迟下限的唯二武器就是：**压缩每步读入字节数（量化）** 和 **读一次权重并行验证多个 Token（投机解码）**。
 
+## 0. 5 分钟零基础直觉（生活类比 + 极简可跑玩具）
+
+- **一句话人话本质**：小并发吐字速度被死死锁在“搬运整套模型权重”上，能打破这道物理墙的只有两招——把体重压缩 4 倍搬得更快（**INT4/FP8 量化**），或者搬一次体重顺手连验 5 个草稿字（**投机解码**）。
+- **生活类比**：
+  - **量化（AWQ / FP8）**：你每次搬运一本 16 公斤精装大辞典（BF16）只查 1 个词；把它压成 **4 公斤袖珍版（INT4）**，搬书速度快了近 4 倍！唯一怕把最重要的 1% 高频核心页印糊了，所以 **AWQ** 提前把这 1% 关键页字体放大再压缩，保住近乎无损精度。
+  - **投机解码（Speculative Decoding）**：大师（大模型）审稿极准但翻书很慢，实习生（小草稿模型）写得飞快但偶有错字。与其让大师逐字从头写，不如让实习生先一口气飙 5 个字，大师翻**一次书**同时把 5 个字审完——对的直接签收，第一个错字按数学残差概率当场改对，**既快 2–3 倍又保证文章风格与大师亲笔 100% 一模一样！**
+- **16 行零依赖可跑玩具**（10 行验证分组 INT4 压缩误差 + 投机解码理论加速比）：
+
+```python
+# 1. Per-Group 对称 INT4 量化（每组 4 个数压到 [-7, 7]，体积直降 4x！）
+w = [0.12, -0.45, 0.89, -0.31]
+scale = max(abs(v) for v in w) / 7.0
+q = [max(-7, min(7, round(v / scale))) for v in w]
+w_hat = [qi * scale for qi in q]
+print(f"原始权重: {w}\nINT4编码: {q} | 还原最大误差 = {max(abs(a-b) for a,b in zip(w,w_hat)):.4f}")
+
+# 2. 投机解码加速比公式：接受率 alpha=0.80，连猜 gamma=5 字，草稿耗时仅大模型 5%
+alpha, gamma, c = 0.80, 5, 0.05
+exp_tokens = (1 - alpha ** (gamma + 1)) / (1 - alpha)
+speedup = exp_tokens / (1 + gamma * c)
+print(f"投机解码 (alpha={alpha}, gamma={gamma}): 每轮平均吐 {exp_tokens:.2f} 字 -> 加速 {speedup:.2f}x (严格无损!)")
+```
+
+- **进入本节前记住这 3 个词**：
+  1. **激活离群值（Outliers）**：极少数通道激活比其他通道大百倍，直接压扁朴素量化精度，催生了 AWQ 与 SmoothQuant；
+  2. **Batch 收益拐点**：W4A16 只省带宽不加倍算力，小 Batch 狂飙 3×，大 Batch 进计算区后会被 BF16/FP8 反超；
+  3. **修改版拒绝采样**：接受概率 $\min(1, p/q)$ + 残差分布 $\text{norm}(\max(0, p-q))$ 补采，数学上 100% 无损。
+
 ## 1. 为什么必须解决它？（第一性原理与真实痛点）
 
 算一笔无法绕开的物理速度上限账：
@@ -340,6 +368,8 @@ if __name__ == "__main__":
 - [ ] 能用 Roofline 解释为何大并发 Compute-bound 时开启投机解码反而会降低系统总吞吐
 
 ## 6. 单卡适配动手 Lab（写进 `./labs/`）
+
+> **TDD Kata 快速入口**：先在 `./labs/exercise.py` 实现 Per-Group INT4 量化、AWQ 通道缩放与无损投机解码拒绝采样，再运行 `python scripts/run-labs.py --node quant-spec-decode`（`--mode bugs` 复现拒绝采样有偏 Bug 与离群通道崩塌）。
 
 ### Lab 1：单卡 vLLM 量化收益拐点实测（`./labs/lab1_quant_batch_inflection.py`）
 1. **实验步骤**：在单卡上用 vLLM 分别加载同一基座模型（如 `Qwen2.5-7B-Instruct`）的 ① **BF16**；② **AWQ (W4A16, 自动走 Marlin 内核)**；③ **FP8 (W8A8，若为 RTX 40 系列 Ada 或 Hopper)**，在固定输入 512 / 输出 128 下测试 `batch = 1 / 4 / 16 / 32 / 64 / 128` 对应的 Decode 吞吐（tok/s）与 Prefill TTFT，画出 `Batch Size vs 相对 BF16 加速比` 曲线。

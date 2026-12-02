@@ -16,6 +16,30 @@ deliverable: 单卡实测有无 KV Cache 的逐 Token 延迟与显存曲线，�
 
 > **定位**：自回归大语言模型推理之所以与传统 CNN/BERT 服务截然不同，根源在于它分裂为物理瓶颈截然相反的 **Prefill** 与 **Decode** 两阶段，并且必须用庞大的 **KV Cache** 换取时间复杂度从 $O(S^2)$ 降至 $O(S)$。算清这笔显存与带宽账，是读懂 vLLM、SGLang、量化和 MLA 的共同地基。
 
+## 0. 5 分钟零基础直觉（生活类比 + 极简可跑玩具）
+
+- **一句话人话本质**：大模型回答问题分两半——先一口气读完你的整篇提问并记好笔记（Prefill），再边翻笔记边一个字一个字往外蹦（Decode），而这本越写越厚的笔记就是 KV Cache。
+- **生活类比**：假设你要续写一本已经写了 10,000 字的小说。如果**不记人物关系笔记（无 KV Cache）**，每写下第 10,001 个字都要把前 10,000 字从头重读一遍，写 1,000 个新字就要重读上千万字；如果把读过的每一页都做成**摘要卡片（KV Cache）**摆在桌上，写新字时只需翻一眼卡片就能落笔——速度从“平方级慢”变成“线性快”，但代价是桌子（显存）很快会被成千上万张卡片堆满！
+- **16 行零依赖可跑玩具**（直观对比无缓存 $O(S^2)$ 重算 vs KV Cache 增量步数与显存账本）：
+
+```python
+# 1. 计算量对比：连续生成 500 个字，无缓存总读字数 vs 有 KV Cache
+gen_tokens = 500
+no_cache_work = sum(t * t for t in range(1, gen_tokens + 1))  # 每步全重算注意力
+kv_cache_work = sum(t for t in range(1, gen_tokens + 1))      # 每步只算新字对历史
+print(f"生成 {gen_tokens} 字注意力计算量: 无缓存={no_cache_work:,} vs KV Cache={kv_cache_work:,} (省 {no_cache_work/kv_cache_work:.0f}x!)")
+
+# 2. 显存账本：Llama-3-8B (32层, 8个KV头, 128维, BF16占2字节) 在 32K 上下文下的单请求笔记体积
+L, n_kv, d_head, S, b = 32, 8, 128, 32768, 2
+kv_gib = (2 * L * n_kv * d_head * S * b) / (1024 ** 3)
+print(f"Llama-3-8B @ 32K 单请求 KV Cache = {kv_gib:.2f} GiB (8 个并发用户就吃掉 {8*kv_gib:.0f} GiB!)")
+```
+
+- **进入本节前记住这 3 个词**：
+  1. **Prefill（预填充）**：并行读完用户整段 Prompt，决定首字延迟 **TTFT**，吃的是算力；
+  2. **Decode（逐字解码）**：每次只吐 1 个新字却要重读整套权重和全部历史笔记，决定吐字流畅度 **TPOT**，卡的是带宽；
+  3. **KV Cache**：以显存空间换取免重算时间，也是决定单卡并发上限的头号显存大户。
+
 ## 1. 为什么必须解决它？（第一性原理与真实痛点）
 
 在没有 KV Cache 时，每生成第 $t$ 个新 Token，Transformer 都要把前缀全部 $t$ 个 Token 重新过一遍全部网络层，生成 $N$ 个 Token 的总计算量呈 $O(N^2)$ 爆炸。引入 **KV Cache** 后，历史 Token 的 Key/Value 投影向量被缓存在 HBM 中，每步只需对最新的 1 个 Token 做投影并与缓存做注意力计算，单步计算量降至常数级线性层 + $O(S)$ 注意力。
@@ -268,6 +292,8 @@ if __name__ == "__main__":
 - [ ] 掌握 Decode 单步延迟下界公式，理解提升 Decode 吞吐唯二的第一性路径（提有效 Batch / 减 HBM 读取字节）
 
 ## 6. 单卡动手 Lab（写进 ./labs/）
+
+> **TDD Kata 快速入口**：先在 `./labs/exercise.py` 实现精确 KV 字节账本与增量缓存解码，再运行 `python scripts/run-labs.py --node kv-cache-phases`（`--mode bugs` 复现头数混淆与脏缓存越界）。
 
 ### Lab 1：验证有/无 KV Cache 的时间与显存曲线
 1. 在 `./labs/kv_cache_bench.py` 运行第 3.2 节脚本（可选 Qwen2.5-1.5B 或 3B），将 `steps` 拉长到 512，把 `step_ms` 画出折线图。

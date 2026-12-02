@@ -3562,3 +3562,391 @@ html[data-reader-mode='public'] [data-view='inbox'] {
     grid-template-columns: 1fr;
   }
 }
+
+
+/* ============================================================================
+ * Studio 2.0: Glossary Popover, Interactive Lab Runner, L0 CTA & Placement
+ * ========================================================================== */
+.nav-item--placement {
+  background: linear-gradient(135deg, var(--accent-soft), var(--mastered-bg));
+  border: 1px solid var(--accent-border);
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+.gdag-band-zone--ladder {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.l0-next-cta {
+  margin: 18px 0 8px;
+  padding: 14px 18px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, var(--accent-soft), var(--mastered-bg));
+  border: 1px solid var(--accent-border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.l0-next-cta strong {
+  display: block;
+  font-size: 14.5px;
+  color: var(--ink);
+}
+
+.l0-next-cta span {
+  font-size: 13px;
+  color: var(--ink-secondary);
+}
+
+.quick-chip--primary {
+  background: var(--accent-soft) !important;
+  border-color: var(--accent-border) !important;
+  color: var(--accent) !important;
+  font-weight: 600;
+}
+
+.lab-runner-bar {
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.lab-runner-bar__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.lab-runner-console {
+  margin-top: 8px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: #10141e;
+  color: #e6edf7;
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 300px;
+  overflow-y: auto;
+  border: 1px solid #263147;
+}
+
+.lab-runner-console.is-pass {
+  border-color: var(--mastered);
+  box-shadow: inset 3px 0 0 var(--mastered);
+}
+
+.lab-runner-console.is-fail {
+  border-color: var(--danger);
+  box-shadow: inset 3px 0 0 var(--danger);
+}
+
+.lab-runner-console.is-running {
+  border-color: var(--learning);
+  box-shadow: inset 3px 0 0 var(--learning);
+}
+
+/* Global Glossary Inline Highlight + Floating Popover */
+.glossary-term {
+  border-bottom: 1.5px dotted var(--accent);
+  cursor: help;
+  border-radius: 3px;
+  padding: 0 1px;
+  transition: background 120ms ease;
+}
+
+.glossary-term:hover,
+.glossary-term:focus {
+  background: var(--accent-soft);
+  outline: none;
+}
+
+.glossary-popover {
+  position: fixed;
+  z-index: 1200;
+  width: min(340px, calc(100vw - 24px));
+  padding: 13px 15px;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1px solid var(--accent-border);
+  box-shadow: var(--shadow-lg);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.gp-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.gp-head strong {
+  color: var(--accent);
+  font-size: 14px;
+  font-family: var(--mono);
+}
+
+.gp-zh {
+  font-size: 12px;
+  color: var(--ink-muted);
+  font-weight: 600;
+}
+
+.gp-one {
+  margin: 0 0 8px;
+  color: var(--ink);
+}
+
+.gp-analogy {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  color: var(--ink-secondary);
+  font-size: 12.5px;
+}
+
+.gp-analogy span {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.gp-foot {
+  margin-top: 9px;
+  display: flex;
+  justify-content: flex-end;
+}
+
+/* Placement Diagnostic & Solution Compare Modals */
+.dialog-card--xl {
+  width: min(880px, calc(100vw - 32px));
+  max-height: 88vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.dialog-card--xl .dialog-body {
+  overflow-y: auto;
+}
+
+.solution-warn-banner {
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: var(--learning-bg);
+  border: 1px solid var(--learning-border);
+  color: var(--ink);
+  font-size: 13px;
+  margin-bottom: 12px;
+}
+
+.placement-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-height: 54vh;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.placement-q {
+  padding: 11px 13px;
+  border-radius: 10px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+}
+
+.placement-q__title {
+  font-weight: 600;
+  font-size: 13.5px;
+  margin-bottom: 8px;
+  color: var(--ink);
+}
+
+.placement-opts {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.placement-opt {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--ink-secondary);
+  cursor: pointer;
+}
+
+.placement-res-card {
+  margin-top: 14px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--mastered-bg);
+  border: 1px solid var(--mastered-border);
+}
+
+.placement-res-card h4 {
+  margin: 0 0 6px;
+  font-size: 15px;
+  color: var(--ink);
+}
+
+.placement-res-card p {
+  margin: 0 0 10px;
+  font-size: 13px;
+  color: var(--ink-secondary);
+}
+
+.placement-res-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+/* ============================================================================
+ * Studio 3.0: 4-Piece GitHub Repo Absorption Cards & Static Pyodide Editor
+ * ========================================================================== */
+.repo-absorb-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 12px;
+}
+
+.repo-absorb-card {
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.repo-absorb-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.repo-absorb-card__repo {
+  font-family: var(--mono);
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.repo-absorb-card__repo:hover {
+  text-decoration: underline;
+}
+
+.repo-absorb-block {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--ink-secondary);
+}
+
+.repo-absorb-block__label {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-muted);
+}
+
+.repo-absorb-tour {
+  margin: 0;
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--ink);
+}
+
+.repo-absorb-claim {
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: var(--mastered-bg);
+  border: 1px solid var(--mastered-border);
+  color: var(--ink);
+  font-size: 12.5px;
+}
+
+.repo-absorb-tradeoff {
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  color: var(--ink-secondary);
+  font-size: 12.5px;
+}
+
+.repo-absorb-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+
+.pyodide-editor-card {
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
+  margin-bottom: 16px;
+}
+
+.pyodide-editor-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  background: var(--surface-subtle);
+  border-bottom: 1px solid var(--border);
+  font-size: 12.5px;
+  color: var(--ink-secondary);
+}
+
+.pyodide-textarea {
+  width: 100%;
+  min-height: 360px;
+  padding: 14px 16px;
+  border: 0;
+  outline: 0;
+  resize: vertical;
+  background: var(--surface);
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 13px;
+  line-height: 1.6;
+  tab-size: 4;
+}

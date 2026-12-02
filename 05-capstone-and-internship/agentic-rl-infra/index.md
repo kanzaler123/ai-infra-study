@@ -16,6 +16,30 @@ deliverable: 精读 verl (HybridFlow) 架构与 3D-HybridEngine 权重重切分�
 
 > **定位**：以 Coding / Deep Research / Tool-Use 为代表的多轮 **Agentic RL（GRPO / PPO）** 已经成为大厂 AI Infra 团队含金量最高的演进方向。它第一次把**高吞吐推理引擎（vLLM/SGLang）+ 大规模隔离沙箱集群 + 分布式训练引擎（FSDP2/Megatron）**三套异构系统拧进同一个训练步里。
 
+## 0. 5 分钟零基础直觉（生活类比 + 极简可跑玩具）
+
+- **一句话白话**：让大模型像写代码选手一样自己反复进沙箱做题、跑单测、按通过与否领奖惩（**GRPO**），并且严格只奖惩**模型自己说的话**，绝不能把终端报错当成模型的话去背诵（**Observation `loss_mask = 0`**）。
+- **生活类比（编程集训队“组内比拼 + 红笔批改”）**：
+  - **GRPO 组内相对优势**：教练把同一道编程题同时发给 4 个分身去写（采样 $G=4$ 条轨迹），不请昂贵的特级评审老师（省掉 Critic 网络），直接看谁的测试分高过组内平均分：高于均分的做法就记“正分鼓励”，低于均分的记“负分抑制”。
+  - **严格 Observation `loss_mask`**：考试卷子上交替写着“学生写的代码（Assistant）”和“编译器弹出的报错日志（Observation）”。老师批改时只能给**学生自己写的行**打红钩/红叉（`mask=1`），绝对不能把编译器报错那几行也圈进赏罚里（`mask=0`）——否则学生拿高分后就会以为“自己手打一段报错日志也能加分”！
+  - **长尾拖后腿（Straggler）**：4 个分身里 3 个 5 秒就交卷，第 4 个写了个死循环跑满 60 秒；同步训练时全队原地干等 55 秒，这就是为什么工业界要引入异步 Rollout 与早停。
+- **极简可跑玩具（12 行纯 Python 看懂 GRPO 组内优势与 Observation 掩码）**：
+
+```python
+import math
+rewards = [1.0, 0.0, 1.0, 0.2]  # 同一题采样 G=4 条多轮轨迹的沙箱单测得分
+mean_r = sum(rewards) / len(rewards)
+std_r = math.sqrt(sum((r - mean_r) ** 2 for r in rewards) / len(rewards))
+adv = [(r - mean_r) / (std_r + 1e-8) for r in rewards]
+# 一条多轮轨迹的角色序列：Prompt(0) -> Asst(1) -> ToolObs(0) -> Asst(1)
+roles = ["prompt", "prompt", "assistant", "assistant", "observation", "observation", "assistant"]
+raw_mask = [1 if role == "assistant" else 0 for role in roles]
+print("GRPO 组内优势:", [round(a, 2) for a in adv])
+print("移位对齐 shift_mask (预测下一词):", raw_mask[1:])
+```
+
+> 接下来进入 `§1` 与 `§2`，你将深入拆解 GRPO 裁剪损失、Schulman 非负 KL 估计器、`verl` 3D-HybridEngine 与 `AReaL` 全异步解耦架构。
+
 ## 1. 为什么必须解决它？（第一性原理与真实痛点）
 
 与传统单轮 RLHF 不同，多轮 Agentic RL 的核心系统瓶颈不在反向传播，而在**异构阶段耦合与长尾 Rollout**：
@@ -215,21 +239,26 @@ if __name__ == "__main__":
 
 ### 4.1 多源知识融通（统一视角与关键洞察）
 
-将 **DeepSeek-R1（GRPO）**、**HybridFlow / verl**、**AReaL** 以及 **OpenRLHF / Agent-R1** 四套标杆体系贯通起来看，现代多轮 Agentic RL 基础设施的设计围绕**四个正交的系统轴**展开：
+将 2025–2026 年最具代表性的 **八大 Agentic RL 基础设施体系**——**`volcengine/verl`（HybridFlow）**、**`inclusionAI/AReaL`**、**`THUDM/slime`**、**`NovaSky-AI/SkyRL`**、**`meta-pytorch/torchforge`**、**`PrimeIntellect-ai/prime-rl`** 以及 **`OpenRLHF` / `Agent-R1`**——放到同一坐标系下透视，现代多轮 Agentic RL Infra 的架构演进本质上围绕**五个正交的系统轴**展开：
 
 1. **算法瘦身轴（DeepSeek-R1 / GRPO）**：经典 PPO 需要同驻 Actor + Critic + Reference + Reward 四个大模型，显存与同步成本高昂；GRPO 用组内 $G$ 条轨迹的相对归一化优势 $\hat{A}_i$ 与确定性规则/沙箱单测奖励彻底移除 Critic 与学习型 Reward Model，将静态显存直降 **40%–50%**，但也将系统的头号瓶颈彻底转移到了 **长上下文大组 Rollout 解码与高并发沙箱 I/O**。
-2. **控制面与权重重排轴（HybridFlow / verl）**：RLHF/GRPO 既有灵活多变的宏观算法控制流（谁先算、算几次、何时同步），又有底层极端重度的分布式矩阵通信。`verl` 采用 **Single-Controller（集中编排数据流）+ Multi-Controller（SPMD 分布式执行）** 混合编程模型，并用 **3D-HybridEngine** 解决“训练态 3D/FSDP2 切分”与“推理态 vLLM/SGLang TP 切分”之间的零冗余高速重排，将权重切换停顿从分钟级压到秒级。
-3. **同步气泡消除轴（AReaL 全异步解耦）**：在长思维链推理与多轮 Coding Agent 场景中，同一 Batch 内轨迹长度呈重尾分布（90% 短轨迹在数秒结束，10% 超长编码调试耗时 10× 以上）。同步 RL 中 90% 的 GPU 被迫干等最后 1 条 Straggler 轨迹。**AReaL** 彻底解耦 Rollout 生成池与 Trainer 训练池，引入**可中断生成（Interruptible Generation）**与**陈旧度感知（Staleness-Aware）解耦 PPO/GRPO 裁剪**，把同步等待气泡转化为全集群持续高吞吐流水线。
-4. **多轮环境交互与梯度纯洁性轴（OpenRLHF & Agent-R1）**：单轮 RL 只需区分 Prompt 与 Response，而多轮工具 Agent 轨迹交替穿插 `Assistant Action` 与 `Tool Observation`。`OpenRLHF` 与 `Agent-R1` 将 Ray 异步环境交互与严格的 **Observation Loss Masking**（工具返回位一律置 `0`，并严格对齐 Next-Token 移位）作为系统级硬不变量，杜绝策略梯度拟合外部 Shell 报错文本或伪造 `<tool_response>` 幻觉。
+2. **控制面与权重重排轴（`verl` / `slime` / `torchforge`）**：RLHF/GRPO 既有灵活多变的宏观算法控制流（谁先算、算几次、何时同步），又有底层极端重度的分布式张量重切分。`verl` 采用 **Single-Controller + Multi-Controller（Ray）+ 3D-HybridEngine** 实现共卡 FSDP2/Megatron 到 vLLM/SGLang 的零冗余秒级切换；`THUDM/slime` 深耕 **Megatron（超大 MoE EP/PP/TP）↔ SGLang** 的分桶 CUDA IPC / NCCL 同步与 FP8 Rollout；而 `meta-pytorch/torchforge` 则彻底跳出 Ray，用 **PyTorch Monarch Actor Mesh + TorchTitan + TorchStore（RDMA DTensor 存储）** 构建原生 PyTorch 异步权重分发底座。
+3. **同步气泡消除与陈旧度治理轴（`AReaL` / `prime-rl` / `slime`）**：在长思维链推理与多轮 Coding Agent 场景中，同一 Batch 内轨迹长度呈重尾分布（90% 短轨迹在数秒结束，10% 超长编码调试耗时 10× 以上）。**AReaL** 提出**可中断生成（Interruptible Generation）**与**陈旧度感知（Staleness-Aware）解耦裁剪**；**`prime-rl`** 采用完全解耦的 `Trainer / Orchestrator / Inference` 三体异步架构，支持有界策略滞后（`max_async_level`）与针对“推理引擎（vLLM）vs 训练引擎（FSDP2）数值精度漂移”的 **Token 级重要性采样修正（TIS / MIS）**，把同步气泡转化为可持续扩展至集群乃至跨地域的流水线吞吐。
+4. **多轮环境协议与 TITO 零漂移轴（`SkyRL` / `Agent-R1` / `prime-rl`）**：多轮工具轨迹交替穿插 `Assistant Action` 与 `Tool Observation`，除了必须保证 **Observation Loss Masking 严格置 0**，还面临生产级隐形杀手——**Retokenization Drift（重分词漂移）**：如果把推理生成的文本拼成字符串再重新用 Tokenizer 编码送入训练，往往因 BPE 边界合并差异导致 `token_ids` 与 Rollout 时不一致，进而令 `log_prob` 重要性比值失真。**`NovaSky-AI/SkyRL`**（`SkyRL-Gym` + `SkyRL-Train`）与 **`slime`** 将 **Token-In-Token-Out（TITO）** 轨迹直通与标准化多轮 `Gym` 接口确立为 2025–2026 的工业新范式。
+5. **调度解耦与工程复用轴（`OpenRLHF` / `SkyRL` / `torchforge`）**：当 Agent Harness（如 SWE-agent、多步浏览器或深研工作流）复杂度暴增时，把 Agent 逻辑硬编码进 RL 训练循环已不可维护。2025–2026 的主流趋势是 **Router / Gateway 代理层解耦**（如 `slime` 的 SGLang Router、`SkyRL` 的 `Generator` 接口、`prime-rl` 面向 OpenAI 协议的 `Orchestrator`），让任意外部 Agent 框架只需替换推理 Base URL 即可零侵入接入大规模在线强化学习。
 
-#### 四大 Agentic RL 基础设施架构全景对比
+#### 2025–2026 八大 Agentic RL 基础设施架构全景对比
 
-| 系统 / 框架 | 代表论文与年份 | 硬件布局模式 | 权重同步核心机制 | 长尾 Straggler 治理手段 | 多轮工具与 `loss_mask` 契约 | 最优适用规模与边界 |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **`volcengine/verl`** | *HybridFlow*（EuroSys '25） | 默认 **Colocated 共卡分时**（亦支持分离配置） | **3D-HybridEngine**：卸载优化器 + micro-DP 组内 AllGather 就地重切分至 vLLM/SGLang | 支持异步 Agent Loop、Partial Rollout 扩展；纯同步步内仍受最长尾影响 | 完整多轮 Tool Agent Loop，Token 级 `response_mask` 严格屏蔽外部 Observation | 单机 8 卡 ~ 数百卡；追求极致显存复用与严格 On-Policy 稳定收敛 |
-| **`inclusionAI/AReaL`** | *AReaL*（NeurIPS '25） | **完全 Disaggregated 全异步**（独立生成池 + 训练池） | 版本化参数异步广播 + 推理引擎**可中断就地热更**续跑 | **根治长尾**：无全局同步屏障，连续生产消费 Rollout Buffer + 并发限流控陈旧度 | 轨迹片段记录各自行为策略版本号与 `log_prob`，天然适配超长多轮推理/代码 | 百卡 ~ 千卡大集群；轨迹长度方差极大的深度推理与 Coding Agent |
-| **`OpenRLHF/OpenRLHF`** | 工业级模块化开源标杆 | **Ray 异构卡池分离**（Actor / Ref / vLLM 独立 PlacementGroup） | 跨卡池 **NCCL Broadcast** 直接推权重到 vLLM（零落盘） | 异步 vLLM Rollout Engine + Ray 并发多轮环境回调 | 模块化 `ExperienceMaker` 支持自定义多轮工具环境与 Action Mask | 中大规模快速实验迭代，架构清晰易二次定制 |
-| **`AgentR1/Agent-R1`** | 基于 `verl` + DeepSeek-R1 范式 | 复用 `verl` 底座扩展多轮环境调度 | 继承 `verl` 权重重切分通路 | 沙箱单步硬超时截断 + 多轮最大步数上限 | 明确定义 `ToolEnv` 协议与 **Step-level Observation Loss Masking**（含过程/终态奖励接口） | 单卡 ~ 多机多轮搜索/代码 Tool-Use Agentic RL 入门与复现首选 |
+| 系统 / 框架 | 核心阵营与定位 | 硬件布局与调度底座 | 训推引擎组合 | 权重同步核心机制 | 长尾 Straggler 与异步治理 | 多轮 Agent / `loss_mask` 特色 | 最优适用场景 |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **`volcengine/verl`** | 字节 Seed · *HybridFlow* (EuroSys '25) | **Ray**；默认 **Colocated 共卡分时**，亦支持分离 | FSDP2 / Megatron + vLLM / SGLang | **3D-HybridEngine**：卸载优化器 + micro-DP 组内 AllGather 就地重切分 | 支持 Async Agent Loop、Partial Rollout 扩展；纯同步步仍受最长尾制约 | 完整多轮 Tool Agent Loop，Token 级 `response_mask` 严隔 Observation | 单机 8 卡 ~ 数百卡；生态最全、追求显存复用与 On-Policy 稳健收敛 |
+| **`inclusionAI/AReaL`** | 蚂蚁 InclusionAI · *AReaL* (NeurIPS '25) | 独立控制器；**完全 Disaggregated 全异步** | FSDP / Megatron + SGLang / vLLM | 版本化异步广播 + 推理引擎**可中断就地热更**续跑 | **根治长尾**：无全局同步屏障，连续生产消费 Buffer + 并发限流控陈旧度 | 轨迹按版本分段绑定采样期 `log_prob`，天然适配超长 CoT/多轮调试 | 百卡 ~ 千卡大集群；轨迹长度方差极大的深度推理与 Coding Agent |
+| **`THUDM/slime`** | 智谱 GLM 团队（GLM-4.5/5 后训练底座） | **Ray**；原生支持 **Colocated 与 Decoupled 异步切换** | **Megatron-LM (超大 MoE)** + **SGLang** | Megatron→SGLang 分桶 CUDA IPC / NCCL 直传，支持 **FP8 Rollout 同步** | **Data Buffer + SGLang Router** 异步采样、动态过滤与 Partial Rollout 续跑 | 可插拔自定义多轮 `generate` 钩子 + Router 透明代理外部 Agent 框架，支持 TITO | 超大规模 **MoE（如 100B–1T）** 模型的工业级多轮 Agentic RL 训练 |
+| **`NovaSky-AI/SkyRL`** | UC Berkeley Sky Lab（模块化全栈） | **Ray**；支持 Colocated (Sleep/Wake) 与异步分离 | FSDP2 / Megatron + vLLM / SGLang | Colocated Sleep/Wake 显存复用 + 跨卡池 NCCL/CUDA IPC 同步 | **Async `SkyRLGymGenerator`** 轨迹级异步执行与长尾超时隔离 | 三层解耦（`SkyRL-Train` / `SkyRL-Gym` / `SkyRL-Agent`），严格 **TITO 零重分词漂移** | 多环境（Coding/SQL/Search）标准化实验对比与算法-系统协同创新 |
+| **`meta-pytorch/torchforge`** | Meta / PyTorch 官方原生 RL 框架 | **PyTorch Monarch**（去 Ray，Actor Mesh 原生调度） | **TorchTitan (FSDP2/DTensor)** + **vLLM** | **TorchStore** 分布式 DTensor 内存库 + **RDMA / NVLink 直接重切分** | 全异步 `Service` 池化（`Generator` / `ReplayBuffer` / `Trainer`）+ 版本陈旧度门控 | 纯 Python 组合式 `Actor` / `Service` 编程模型，零 YAML 样板代码 | 深度绑定 PyTorch 2.x / TorchTitan / Monarch 原生栈与 RDMA 集群 |
+| **`PrimeIntellect-ai/prime-rl`** | Prime Intellect（INTELLECT-2/3 底座） | **轻量三体解耦**（无重型调度器，支持集群与去中心化） | **FSDP2 (TorchTitan)** + **vLLM** | 异步权重广播 / 轻量参数文件热加载（支持跨机房去中心化同步） | **纯异步 Off-Policy + `max_async_level` 有界滞后** + Token 级 IS 抗训推数值漂移 | `Orchestrator` 通过 OpenAI 兼容接口驱动 **`verifiers`** 插件化多轮沙箱环境 | 高迭代效率异步 RL、异构/去中心化算力以及 `verifiers` 环境生态 |
+| **`OpenRLHF/OpenRLHF`** | 工业级模块化开源常青标杆 | **Ray PlacementGroup** 异构卡池物理分离 | DeepSpeed / FSDP + vLLM | 跨卡池 **NCCL Broadcast** 直接推权重到 vLLM（零落盘） | 异步 vLLM Rollout Engine + Ray 并发多轮环境回调 | 模块化 `ExperienceMaker` 清晰易读，便于二次改写自定义环境与 Mask | 中小至大规模快速原型与架构教学对照 |
+| **`AgentR1/Agent-R1`** | 基于 `verl` + DeepSeek-R1 范式的多轮模板 | 复用 `verl` 底座扩展多轮环境调度 | 继承 `verl` FSDP + vLLM/SGLang | 继承 `verl` 权重重切分通路 | 沙箱单步硬超时截断 + 多轮最大步数上限 | 明确定义 `BaseToolEnv` 协议与 **Step-level Observation Loss Masking** | 单卡 ~ 多机多轮搜索/代码 Tool-Use Agentic RL 入门与复现首选 |
 
 ### 4.2 标杆源码深度拆解（模块路径、核心机制与工程取舍）
 
@@ -255,7 +284,35 @@ if __name__ == "__main__":
   - AReaL 一方面在系统层通过**在途请求并发配额**硬限制平均版本滞后不超过阈值 $\eta$；另一方面在目标函数中解耦近端策略（Proximal Policy，由当前最新权重或刚更新窗口提供稳定锚点）与行为策略（Behavior Policy，用于重要性修正与裁剪），在消除同步气泡的同时稳住收敛精度。
 - **关键工程取舍**：生成池与训练池的卡数配比必须随任务平均生成长度动态平衡——若训练池过快消费完 Buffer 会撞上陈旧度下限空等，若生成池过快则积压大量超龄废弃轨迹。
 
-#### 3) `OpenRLHF/OpenRLHF` 与 `AgentR1/Agent-R1`：Ray 异构卡池与多轮 Observation Masking
+#### 3) `THUDM/slime`：超大 MoE 专精的 Megatron × SGLang 架构与 Router 解耦
+
+- **核心模块路径**：`slime/ray/placement_group.py`（共卡/分离弹性编排）、`slime/backends/megatron_utils/update_weight/`（Megatron→SGLang 权重同步器）、`slime/rollout/sglang_rollout.py` 与 `slime/router/router.py`（高吞吐多轮 Agent 路由）。
+- **MoE 权重分桶直传与 FP8 Rollout**：超大 MoE 模型（如数百 B 参数、Expert Parallel + Pipeline Parallel）在 Megatron 与 SGLang 之间的参数切分极其复杂。`slime` 通过分桶（Bucketed）参数收集 + 格式即时转换，经 **CUDA IPC（共卡）** 或 **NCCL Broadcast（分离）** 直接刷新 SGLang 显存；更关键的是支持将 BF16 训练权重在同步链路中实时量化为 **FP8** 喂给 SGLang 做高速 Rollout，同时在训练侧保留 BF16 计算与重要性校准，显著拉高长轨迹解码吞吐。
+- **SGLang Router 驱动的透明多轮 Agentic RL**：`slime` 把 SGLang Router 置于推理前端，配合 **Data Buffer** 解耦数据生产与训练消费。外部任意多轮 Agent Harness（带复杂工具链、代码执行或浏览器交互）只需把推理请求指向 `slime` 的 Router，Router 自动拦截并记录完整的 Token IDs、采样 `log_prob` 与 `loss_mask`，同时原生利用 SGLang 的 **RadixAttention** 在多轮共享前缀上实现极高 KV Cache 命中率。
+- **工程取舍**：强绑定 Megatron-LM 与 SGLang 以换取超大 MoE 规模下的极致吞吐与显存效率，对中小模型快速尝鲜的门槛略高于纯 FSDP 框架，但已成为 2025–2026 超大规模开源 MoE Agentic RL 的事实参考实现。
+
+#### 4) `NovaSky-AI/SkyRL`：三层解耦、`SkyRL-Gym` 与 Token-In-Token-Out（TITO）契约
+
+- **核心模块路径**：`skyrl-train/skyrl_train/trainer.py`（核心训练闭环）、`skyrl-train/skyrl_train/generators/skyrl_gym_generator.py`（异步多轮轨迹生成器）、`skyrl-gym/skyrl_gym/envs/`（标准化代码/SQL/搜索工具环境库）。
+- **三层架构解耦**：`SkyRL` 清晰切分 **Train（分布式训练与权重同步）**、**Gym（统一 `init / step / close` 多轮工具沙箱环境协议）** 与 **Agent（上层任务编排）**。`SkyRLGymGenerator` 为每条轨迹启动独立异步协程，在同批内彼此隔离执行多轮 LLM 生成与工具调用，避免单个慢工具阻塞同一 Batch 其余样本的推进。
+- **Token-In-Token-Out（TITO）零漂移保障**：多轮对话如果每一轮都“解码成文本 → 拼接工具输出 → 重新 `tokenizer.encode()`”，极易因为特殊控制符与 BPE 合并规则导致训练输入的 Token 序列偏离 Rollout 时的真实采样序列。`SkyRL` 在 Generator 内部直接维护 Token ID 列表，仅对新到达的 Observation 片段分词拼接并严格附加 `loss_mask = 0`，将 Rollout 侧的原始 Token IDs 与 `log_probs` 原封不动送入训练器，彻底消除重分词漂移。
+- **工程取舍**：抽象层次极其清爽，适合学术界与工程团队快速接入新环境并横向对比 GRPO/PPO/异步变体；在大规模异构 MoE 极端调优上生态成熟度仍在追赶 `verl` 与 `slime`。
+
+#### 5) `meta-pytorch/torchforge`：基于 PyTorch Monarch 与 TorchStore 的原生 Actor Mesh
+
+- **核心模块路径**：`src/forge/controller/`（Monarch 服务网格与伸缩管理）、`src/forge/actors/`（`generator.py`、`trainer.py`、`replay_buffer.py`）、`apps/grpo/`（端到端 GRPO/多轮配方）。
+- **去 Ray 的 PyTorch 原生控制面（Monarch）**：传统 RL 框架高度依赖 Ray 管理跨机对象与调度，但在 PyTorch 张量级细粒度通信和 RDMA 控制上存在一层额外抽象阻抗。`torchforge` 直接构建在 Meta 的 **PyTorch Monarch** 之上——提供类似 Single-Controller 的 Python 编程体验，底层却直接操作分布式 `ProcMesh` / `ActorMesh` 与 PyTorch 原生集合通信，把 `Generator`（vLLM）、`Trainer`（TorchTitan FSDP2/DTensor）、`ReplayBuffer` 与 `RewardActor` 全部表达为可独立扩缩容的异步 `Service`。
+- **TorchStore 跨引擎 RDMA 权重重切分**：训练侧 TorchTitan 使用多维 DTensor 切分，推理侧 vLLM 使用纯 TP 切分。`torchforge` 引入分布式内存张量存储 **TorchStore**：Trainer 更新完毕后将参数以逻辑名写入 TorchStore，Generator 按自身 TP 分片视图直接通过 **RDMA / NVLink** 拉取所需切片，配合版本号校验天然支持全异步解耦流水。
+- **工程取舍**：架构最面向未来且彻底贴合 PyTorch 官方技术栈（TorchTitan + DTensor + Monarch + vLLM），无臃肿配置胶水；但强依赖前沿 PyTorch/Monarch 版本与高性能互联硬件，早期社区插件数量尚不及 `verl`。
+
+#### 6) `PrimeIntellect-ai/prime-rl`：极简三体全异步与抗训推数值漂移 IS 修正
+
+- **核心模块路径**：`src/prime_rl/trainer/`（FSDP2/TorchTitan 训练器）、`src/prime_rl/orchestrator/`（异步采样、多轮环境与策略滞后编排）、`src/prime_rl/inference/`（vLLM 推理服务封装）。
+- **三进程彻底解耦与 `verifiers` 环境生态**：`prime-rl` 拒绝重型分布式调度框架，直接拆分为 **Inference（无状态 vLLM 集群）**、**Orchestrator（纯 CPU/异步协程驱动 `verifiers` 多轮沙箱并流式打包 Batch）** 与 **Trainer（专注高 MFU 反向传播）** 三个独立角色。`Orchestrator` 通过标准 OpenAI 协议并发调用 Inference，借助 `max_async_level`（如允许落后 1–2 个权重版本）严格框定 Off-Policy 边界，既可用于单集群高吞吐异步训练，也可平滑扩展到 INTELLECT 系列跨地域去中心化算力协同。
+- **直面生产隐痛：训推 Kernel 数值不一致（Train-Inference Mismatch）**：哪怕权重完全一致、策略版本差 $\Delta v = 0$，vLLM（FP8/PagedAttention/FlashInfer）与 PyTorch FSDP2（FlashAttention/BF16）计算出的同一 Token `log_prob` 仍存在微小数值偏差；在长轨迹多轮 RL 中，这种偏差会持续累积并引发梯度爆炸。`prime-rl` 在损失计算中显式引入 **Rollout 侧真实 `log_prob` 与 Trainer 侧重算 `log_prob` 的 Token 级重要性比率裁剪（Truncated Importance Sampling / Masking）**，成为 2025–2026 长程异步 RL 稳态收敛的关键秘诀之一。
+- **工程取舍**：代码体量轻巧、异步吞吐极高且工程边界极度清晰；为了保持解耦简洁，它偏向原生异步 Off-Policy 范式，对追求单机极限显存共享的严格共卡（Colocated）场景并非首要设计目标。
+
+#### 7) `OpenRLHF/OpenRLHF` 与 `AgentR1/Agent-R1`：Ray 异构卡池与多轮 Observation Masking 基线
 
 - **`OpenRLHF`（`openrlhf/trainer/ray/ppo_actor.py`、`vllm_engine.py`、`experience_maker.py`）**：利用 Ray Placement Group 清晰隔离 Actor 训练卡组与 vLLM 推理卡组，训练步结束后经 **NCCL Broadcast** 直接把 Actor 参数推送至远端 vLLM Engine 显存（无磁盘中转），代码模块化程度极高，便于直观对照“分离卡池 NCCL 广播”与 `verl` “共卡 `3D-HybridEngine` 就地重排”的底层差异。
 - **`Agent-R1` 多轮工具轨迹封装**：在多轮 Rollout 中显式抽象 `BaseToolEnv.step(action) -> (obs, reward, done)`，每次交互都将 `Assistant` 生成 Token 追加至序列并记 `action_mask = 1`，将沙箱/工具返回的 `Observation` Token 经 Chat Template 编码追加并强制记 **`action_mask = 0`**。在计算 GRPO 损失时严格执行 `shift_mask = action_mask[:, 1:]` 与 `logprobs[:, :-1]` 对齐，并校验 `shift_mask` 中所有环境位恒为 `0`——防止正奖励轨迹诱发模型“自己编造 `<tool_response>`”以及负奖励轨迹破坏语言先验。
@@ -274,12 +331,14 @@ if __name__ == "__main__":
    - **核心问题**：在不依赖昂贵人工过程标注（PRM）和重型 Critic 价值网络的前提下，如何靠纯强化学习在大规模可验证任务上激发长链推理与自我纠错能力。
    - **核心机制**：采用 **GRPO**（同一 Prompt 采样 $G$ 条轨迹，以组内标准化得分 $\hat{A}_i=(r_i-\mu_r)/(\sigma_r+\varepsilon)$ 替代 Critic，配合 Schulman 无偏非负 KL 估计器 $e^{\log\pi_{\text{ref}}-\log\pi_\theta}-(\log\pi_{\text{ref}}-\log\pi_\theta)-1$），仅用确定性规则奖励（数学终态正确性 / 代码单测通过 + 思维格式合规）驱动训练，并辅以少量冷启动 SFT 解决纯 RL 早期可读性问题。
    - **定量洞察与单卡复现桥梁**：去除 Critic 立即释放 **~40%–50%** RL 显存，且纯终态可验证奖励会自发涌现“自我反思校验”与响应长度随步数平滑增长的现象。利用本节点第 3 节代码升级为 Lab 2（单卡 12–24GB + `Qwen2.5-0.5B/1.5B` LoRA + BF16 跑 50 步多轮工具 GRPO，并做 **Observation Mask 开/关消融**），即可在本地完整验证策略收敛与梯度污染现象。
+4. **2025–2026 异步与多轮系统合流洞察（SkyRL / slime / torchforge / prime-rl）**
+   - **核心共识**：从单轮数学推理走向真实 SWE/Browser/Deep Research Agentic RL 后，工程成败取决于四个硬指标——**TITO 零重分词漂移**（`SkyRL` / `slime`）、**可中断/有界陈旧度异步解耦**（`AReaL` / `prime-rl` / `torchforge`）、**跨引擎低开销重切分（IPC / RDMA TorchStore / FP8 Rollout）** 以及 **训推数值不一致的 Token 级 IS 稳定修正**（`prime-rl`）。
 
 #### 跨阶段知识网络衔接
 
 - **确定性 Verifier 与沙箱评测**：衔接 [`eval-harness-ci`](../../02-agent-infra-advanced/eval-harness-ci/index.md)——生产级 Agent 评测里的沙箱终态单测判定器，正是 Coding Agentic RL 中最防作弊（Reward Hacking）的确定性 Verifier 奖励源。
-- **分布式训练并行底座**：衔接 [`nccl-3d-parallel`](../../04-ai-infra-advanced/nccl-3d-parallel/index.md)——理解 Megatron TP/PP/DP 与 FSDP2 的真实张量切分布局，才能看懂 `3D-HybridEngine` 究竟在重排什么。
-- **下游融合项目落地**：衔接 [`capstone-build`](../capstone-build/index.md) 蓝图 C，将高并发沙箱暖池、异步多轮 Rollout 与单卡 GRPO 闭环整合为高辨识度后训练 Infra 作品。
+- **分布式训练并行底座**：衔接 [`nccl-3d-parallel`](../../04-ai-infra-advanced/nccl-3d-parallel/index.md)——理解 Megatron TP/PP/DP 与 FSDP2 的真实张量切分布局，才能看懂 `3D-HybridEngine`、`slime` Megatron 权重同步与 `TorchStore` DTensor 重排究竟在搬运什么。
+- **下游生产闭环与融合项目**：衔接 [`agent-prod-flywheel`](../agent-prod-flywheel/index.md)（把线上失败轨迹聚类反哺回离线评测与后训练数据飞轮）与 [`capstone-build`](../capstone-build/index.md) 蓝图 C。
 
 ### 4.4 融通溯源速查（按需深挖）
 
@@ -287,9 +346,12 @@ if __name__ == "__main__":
 | :--- | :--- | :--- | :--- |
 | 顶会论文 + 标杆源码 | **HybridFlow / verl** · EuroSys '25 | Single+Multi-Controller 混合编程模型、3D-HybridEngine 零冗余就地重切分、多轮 Tool Agent Loop | [`volcengine/verl`](https://github.com/volcengine/verl)（`ray_trainer.py` / `fsdp_vllm.py`） |
 | 前沿顶会论文 + 源码 | **AReaL** · NeurIPS '25 | 全异步 Rollout/Trainer 物理分离、可中断生成热更权重、陈旧度门控与解耦 PPO/GRPO 裁剪 | [`inclusionAI/AReaL`](https://github.com/inclusionAI/AReaL) |
+| 超大 MoE 工业底座 | **slime** · THUDM / GLM | Megatron-LM × SGLang 分桶权重直传、FP8 Rollout 同步、Data Buffer 与 SGLang Router 透明 Agent 代理 | [`THUDM/slime`](https://github.com/THUDM/slime)（`megatron_utils/update_weight/` / `sglang_rollout.py`） |
+| 模块化多轮全栈 | **SkyRL** · UC Berkeley Sky Lab | `SkyRL-Train` / `SkyRL-Gym` / `SkyRL-Agent` 三层解耦、异步 Generator 与 TITO 零重分词漂移 | [`NovaSky-AI/SkyRL`](https://github.com/NovaSky-AI/SkyRL)（`skyrl_gym_generator.py`） |
+| PyTorch 官方原生栈 | **torchforge** · Meta / PyTorch | PyTorch Monarch Actor Mesh（去 Ray）、TorchTitan + vLLM、TorchStore RDMA DTensor 权重重切分 | [`meta-pytorch/torchforge`](https://github.com/meta-pytorch/torchforge)（`src/forge/actors/` / `apps/grpo/`） |
+| 异步三体 & 去中心化 | **prime-rl** · Prime Intellect | `Trainer / Orchestrator / Inference` 轻量解耦、`verifiers` 多轮环境、`max_async_level` 与抗训推数值漂移 IS 修正 | [`PrimeIntellect-ai/prime-rl`](https://github.com/PrimeIntellect-ai/prime-rl)（`src/prime_rl/orchestrator/`） |
 | 里程碑论文 + 仓库 | **DeepSeek-R1** · arXiv 2025.01 & **DeepSeekMath** | GRPO 去 Critic 显存减半、确定性规则/单测奖励、无偏非负 KL 估计与涌现长思维链 | [`deepseek-ai/DeepSeek-R1`](https://github.com/deepseek-ai/DeepSeek-R1)（`arXiv:2501.12948`） |
-| 标杆对照源码 | **OpenRLHF** | Ray PlacementGroup 异构卡池调度、vLLM 异步引擎与 NCCL Broadcast 跨池权重同步 | [`OpenRLHF/OpenRLHF`](https://github.com/OpenRLHF/OpenRLHF)（`openrlhf/trainer/ray/`） |
-| 多轮实战源码 | **Agent-R1** | 步骤级多轮 `ToolEnv` 轨迹封装、严格 **Observation Loss Masking** 与单卡复现范本 | [`AgentR1/Agent-R1`](https://github.com/AgentR1/Agent-R1) |
+| 标杆对照源码 | **OpenRLHF** & **Agent-R1** | Ray PlacementGroup NCCL Broadcast 分离卡池对照、`BaseToolEnv` 步骤级 Observation Loss Masking | [`OpenRLHF/OpenRLHF`](https://github.com/OpenRLHF/OpenRLHF) · [`AgentR1/Agent-R1`](https://github.com/AgentR1/Agent-R1) |
 
 ## 5. 知识掌握清单（可在 Studio 中勾选）
 
@@ -302,6 +364,8 @@ if __name__ == "__main__":
 - [ ] 在单卡上独立跑通第 3 节 GRPO 闭环并观察奖励与显存曲线
 
 ## 6. 动手 Lab / 实战任务
+
+> **内置 Red→Green Kata 速跑（Tier 0 纯 CPU）**：先跑 `python scripts/run-labs.py --node agentic-rl-infra` 观察红灯（`TODO`），在 `labs/exercise.py` 实现多轮 `build_trajectory_loss_mask`（含 next-token 移位对齐）、组内优势、GRPO 裁剪目标与 Schulman KL 直到全绿，再用 `--mode bugs` 复现 Observation 泄漏与 Off-by-one 错位事故（参考实现见 `labs/solution.py`）。
 
 ### Lab 1：`verl` 架构精读与全链路时序图绘制
 - **执行步骤**：克隆并精读 `volcengine/verl` 的 `ray_trainer.py` 与 `fsdp_vllm.py`（权重同步逻辑），在 `./notes/verl-arch.md` 中绘制一张完整时序图，标注 FSDP2 训练态权重如何卸载优化器、经 `AllGather` 重排进 vLLM TP 推理权重，并列出与 OpenRLHF 异步卡池的 4 项工程差异。

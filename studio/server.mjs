@@ -1,16 +1,20 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import matter from 'gray-matter';
 import {
   STAGE_IDS,
   VALID_STATUSES,
   buildFilePayload,
+  buildFsrsCardSeed,
   buildSearchCorpus,
   buildWorkspaceSnapshot,
   canDeletePath,
   exportProgressSnapshot,
+  readGlossary,
+  readRepoAbsorptions,
   readStudioState,
   renderMarkdown,
   resolveWorkspacePath,
@@ -233,6 +237,205 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, buildWorkspaceSnapshot(WORKSPACE_ROOT));
     }
 
+    if (pathname === '/api/glossary' && req.method === 'GET') {
+      return sendJson(res, 200, readGlossary(WORKSPACE_ROOT));
+    }
+
+    if (pathname === '/api/repos' && req.method === 'GET') {
+      return sendJson(res, 200, readRepoAbsorptions(WORKSPACE_ROOT));
+    }
+
+    if (pathname === '/api/fsrs/cards' && req.method === 'GET') {
+      const snapshot = buildWorkspaceSnapshot(WORKSPACE_ROOT);
+      return sendJson(res, 200, {
+        cards: buildFsrsCardSeed(WORKSPACE_ROOT, snapshot),
+        fsrs: snapshot.fsrs,
+      });
+    }
+
+    if (pathname === '/api/fsrs/state' && req.method === 'POST') {
+      const body = await readBody(req);
+      const studioState = readStudioState(WORKSPACE_ROOT);
+      if (body.fsrs && typeof body.fsrs === 'object') {
+        studioState.fsrs = {
+          cards: body.fsrs.cards && typeof body.fsrs.cards === 'object' ? body.fsrs.cards : {},
+          reviewedToday: Number(body.fsrs.reviewedToday || 0),
+          lastDay: String(body.fsrs.lastDay || ''),
+        };
+        writeStudioState(WORKSPACE_ROOT, studioState);
+      }
+      return sendJson(res, 200, { ok: true, fsrs: studioState.fsrs });
+    }
+
+    if (pathname === '/api/drills/stats' && req.method === 'POST') {
+      const body = await readBody(req);
+      const studioState = readStudioState(WORKSPACE_ROOT);
+      if (body.stats && typeof body.stats === 'object') {
+        studioState.drillStats = {
+          total: Number(body.stats.total || 0),
+          correct: Number(body.stats.correct || 0),
+          streak: Number(body.stats.streak || 0),
+          bestStreak: Number(body.stats.bestStreak || 0),
+          byCategory: body.stats.byCategory && typeof body.stats.byCategory === 'object' ? body.stats.byCategory : {},
+        };
+        writeStudioState(WORKSPACE_ROOT, studioState);
+      }
+      return sendJson(res, 200, { ok: true, drillStats: studioState.drillStats });
+    }
+
+    if (pathname === '/api/examiner/grade' && req.method === 'POST') {
+      const body = await readBody(req);
+      const endpoint = String(body.endpoint || '').trim();
+      const apiKey = String(body.apiKey || '').trim();
+      const model = String(body.model || 'gpt-4o-mini').trim();
+      const question = String(body.question || '');
+      const reference = String(body.reference || '');
+      const userAnswer = String(body.userAnswer || '');
+      if (!endpoint || !/^https?:\/\//i.test(endpoint)) {
+        return sendError(res, 400, '请先配置合法的 OpenAI 兼容 API Endpoint（如 Ollama http://127.0.0.1:11434/v1/chat/completions）');
+      }
+      const chatUrl = endpoint.endsWith('/chat/completions')
+        ? endpoint
+        : `${endpoint.replace(/\/+$/, '')}/chat/completions`;
+      const headers = { 'Content-Type': 'application/json' };
+      if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+      const sysPrompt =
+        '你是严格的 AI Infra & Agent Infra 费曼考官。对照参考要点批改学习者的闭卷作答，只输出合法 JSON：{"score":0-100整数,"passed":bool(>=70),"summary":"简明点评","missedConcepts":["遗漏要点"],"followUps":["2个深挖追问"]}。不要输出 JSON 以外的字符。';
+      const userPrompt = `【问题】\n${question}\n\n【参考要点】\n${reference}\n\n【学习者闭卷回答】\n${userAnswer}`;
+      const upstream = await fetch(chatUrl, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          model,
+          temperature: 0.2,
+          messages: [
+            { role: 'system', content: sysPrompt },
+            { role: 'user', content: userPrompt },
+          ],
+        }),
+      });
+      if (!upstream.ok) {
+        const errTxt = await upstream.text().catch(() => '');
+        return sendError(res, 502, `上游模型返回 ${upstream.status}: ${errTxt.slice(0, 200)}`);
+      }
+      const data = await upstream.json();
+      const content = data?.choices?.[0]?.message?.content || '';
+      const jsonMatch = content.match(/\{[\s\S]*\}/);
+      if (!jsonMatch) {
+        return sendJson(res, 200, { score: 70, passed: true, summary: content.slice(0, 400), missedConcepts: [], followUps: [] });
+      }
+      const graded = JSON.parse(jsonMatch[0]);
+      return sendJson(res, 200, {
+        score: Math.max(0, Math.min(100, Number(graded.score || 0))),
+        passed: Boolean(graded.passed ?? Number(graded.score || 0) >= 70),
+        summary: String(graded.summary || ''),
+        missedConcepts: Array.isArray(graded.missedConcepts) ? graded.missedConcepts : [],
+        followUps: Array.isArray(graded.followUps) ? graded.followUps : [],
+      });
+    }
+
+    if (pathname === '/api/lab/run' && req.method === 'POST') {
+      const body = await readBody(req);
+      const nodeId = String(body.nodeId || '').trim();
+      const mode = ['exercise', 'solution', 'bugs'].includes(body.mode) ? body.mode : 'exercise';
+      if (!/^[a-z0-9][a-z0-9-_]*$/.test(nodeId)) {
+        return sendError(res, 400, '非法节点 ID');
+      }
+      const scriptPath = path.join(WORKSPACE_ROOT, 'scripts', 'run-labs.py');
+      const pyBin = process.platform === 'win32' ? 'python' : 'python3';
+      const args = [scriptPath, '--node', nodeId, '--mode', mode, '--json'];
+      if (mode !== 'exercise') args.push('--no-record');
+
+      const runResult = await new Promise((resolve) => {
+        execFile(
+          pyBin,
+          args,
+          { cwd: WORKSPACE_ROOT, timeout: 65000, maxBuffer: 4 * 1024 * 1024, env: { ...process.env, PYTHONUTF8: '1' } },
+          (err, stdout, stderr) => {
+            try {
+              const parsed = JSON.parse(stdout || '{}');
+              resolve({ parsed, stderr: stderr || '' });
+            } catch {
+              resolve({
+                parsed: {
+                  ok: false,
+                  mode,
+                  error: err?.message || 'Lab execution failed',
+                  results: [{ status: { passed: 0, total: 1, failed: 1, mode }, output: `${stdout || ''}\n${stderr || ''}`.trim() }],
+                },
+                stderr: stderr || '',
+              });
+            }
+          }
+        );
+      });
+
+      const single = runResult.parsed?.results?.[0] || null;
+      return sendJson(res, 200, {
+        ok: Boolean(runResult.parsed?.ok),
+        mode,
+        hardware: runResult.parsed?.hardware || 'cpu',
+        status: single?.status || null,
+        output: single?.output || runResult.parsed?.error || runResult.stderr || '',
+        workspace: buildWorkspaceSnapshot(WORKSPACE_ROOT),
+      });
+    }
+
+    if (pathname === '/api/lab/reset' && req.method === 'POST') {
+      const body = await readBody(req);
+      const stageId = String(body.stageId || '').trim();
+      const nodeId = String(body.nodeId || '').trim();
+      if (!STAGE_IDS.has(stageId) || !/^[a-z0-9][a-z0-9-_]*$/.test(nodeId)) {
+        return sendError(res, 400, '非法阶段或节点参数');
+      }
+      const exTarget = resolveWorkspacePath(WORKSPACE_ROOT, `${stageId}/${nodeId}/labs/exercise.py`, 'write');
+      const tplTarget = resolveWorkspacePath(WORKSPACE_ROOT, `${stageId}/${nodeId}/labs/.exercise.template.py`, 'read');
+      if (!exTarget || !tplTarget || !fs.existsSync(tplTarget.abs)) {
+        return sendError(res, 404, '未找到初始练习模板备份（可能尚未修改过 exercise.py）');
+      }
+      fs.copyFileSync(tplTarget.abs, exTarget.abs);
+      const statusFile = path.join(path.dirname(exTarget.abs), '.lab-status.json');
+      if (fs.existsSync(statusFile)) fs.unlinkSync(statusFile);
+      return sendJson(res, 200, {
+        ok: true,
+        file: buildFilePayload(WORKSPACE_ROOT, exTarget.normalized, exTarget.abs),
+        workspace: buildWorkspaceSnapshot(WORKSPACE_ROOT),
+      });
+    }
+
+    if (pathname === '/api/placement/apply' && req.method === 'POST') {
+      const body = await readBody(req);
+      const skipStages = Array.isArray(body.skipStages) ? body.skipStages.filter((s) => STAGE_IDS.has(s)) : [];
+      const resetStages = Array.isArray(body.resetStages) ? body.resetStages.filter((s) => STAGE_IDS.has(s)) : [];
+      let updated = 0;
+
+      const applyStageStatus = (stageId, nextStatus) => {
+        const stageDir = path.join(WORKSPACE_ROOT, stageId);
+        if (!fs.existsSync(stageDir)) return;
+        for (const entry of fs.readdirSync(stageDir, { withFileTypes: true })) {
+          if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
+          const idxPath = path.join(stageDir, entry.name, 'index.md');
+          if (!fs.existsSync(idxPath)) continue;
+          const raw = fs.readFileSync(idxPath, 'utf8');
+          const next = updateFrontmatterStatus(raw, nextStatus);
+          if (next !== raw) {
+            fs.writeFileSync(idxPath, next, 'utf8');
+            syncProgressMdStatus(entry.name, nextStatus);
+            updated += 1;
+          }
+        }
+      };
+
+      for (const s of skipStages) applyStageStatus(s, 'mastered');
+      for (const s of resetStages) applyStageStatus(s, 'todo');
+
+      return sendJson(res, 200, {
+        ok: true,
+        updated,
+        workspace: buildWorkspaceSnapshot(WORKSPACE_ROOT),
+      });
+    }
+
     if (pathname === '/api/render' && req.method === 'POST') {
       const body = await readBody(req);
       const raw = String(body.content || '');
@@ -266,6 +469,13 @@ const server = http.createServer(async (req, res) => {
       if (!target) return sendError(res, 403, '禁止写入该路径');
       if (typeof body.content !== 'string') return sendError(res, 400, '缺少 content');
       fs.mkdirSync(path.dirname(target.abs), { recursive: true });
+      // Auto-snapshot original untouched exercise.py before first edit so Reset works losslessly
+      if (target.normalized.endsWith('/labs/exercise.py') && fs.existsSync(target.abs)) {
+        const tplPath = path.join(path.dirname(target.abs), '.exercise.template.py');
+        if (!fs.existsSync(tplPath)) {
+          fs.copyFileSync(target.abs, tplPath);
+        }
+      }
       fs.writeFileSync(target.abs, body.content, 'utf8');
 
       const parts = target.normalized.split('/');
@@ -423,6 +633,21 @@ const server = http.createServer(async (req, res) => {
           if (v) studioState.labVerified[k] = true;
           else delete studioState.labVerified[k];
         }
+      }
+      if (body.fsrs && typeof body.fsrs === 'object') {
+        studioState.fsrs = {
+          cards: { ...(studioState.fsrs?.cards || {}), ...(body.fsrs.cards || {}) },
+          reviewedToday: Number(body.fsrs.reviewedToday ?? studioState.fsrs?.reviewedToday ?? 0),
+          lastDay: String(body.fsrs.lastDay || studioState.fsrs?.lastDay || ''),
+        };
+      }
+      if (body.drillStats && typeof body.drillStats === 'object') {
+        studioState.drillStats = {
+          total: Number(body.drillStats.total || 0),
+          correct: Number(body.drillStats.correct || 0),
+          streak: Number(body.drillStats.streak || 0),
+          bestStreak: Number(body.drillStats.bestStreak || 0),
+        };
       }
       writeStudioState(WORKSPACE_ROOT, studioState);
 

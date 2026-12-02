@@ -16,6 +16,34 @@ deliverable: 用原始 HTTP+SSE 跑通并行 Tool Calling 与 Pydantic 校验失
 
 > **核心定位**：LLM 输出的本质是概率分布采样的 Token 文本流，而下游工具是强类型、带契约约束的程序函数。真正理解原始 HTTP/SSE 报文里的流式 `tool_calls` 增量拼接、并行调用 `tool_call_id` 协议不变量，以及三层结构化可靠性阶梯，是把 Agent 从「偶尔能跑」推进到「生产可用」的关键门槛。
 
+## 0. 5 分钟零基础直觉（生活类比 + 极简可跑玩具）
+
+- **一句话大白话本质**：大模型吐出来的是按字蹦出来的碎文本，工具函数要的是严丝合缝的表格数据；本节就是把碎文本拼成完整订单、安检打回错单并保证“有叫必有回”。
+- **生活类比**：餐厅里一桌客人同时点了 3 道菜（编号 `#1`、`#2`、`#3`），传菜员是对讲机断断续续报菜名，你必须按桌号槽位把碎片拼齐；如果 `#2` 写着“辣度=999”超标，厨房不能直接把 `#2` 扔垃圾桶装没看见，必须贴条“#2 辣度超标请重填”退回给客人，否则整桌订单会卡死报错。
+- **极简可跑玩具（17 行体验“分片拼接 + 安检退单 + 1:1 回执”）**：
+
+```python
+import json
+
+chunks = [(0, '{"city":'), (1, '{"city":"SH"}'), (0, '"BJ","days":99}')]
+slots = {}
+for idx, piece in chunks:
+    slots[idx] = slots.get(idx, "") + piece
+
+for idx, raw in sorted(slots.items()):
+    args = json.loads(raw)
+    if args.get("days", 1) > 7:
+        reply = {"call_id": f"c{idx}", "error": "days 必须 <= 7，请修正重试"}
+    else:
+        reply = {"call_id": f"c{idx}", "result": f"{args['city']} 晴 24°C"}
+    print(reply)
+```
+
+- **进入本节前记住这 3 个词**：
+  1. **按 `index` 拼装（SSE Assembly）**：流式返回时多个工具调用的参数碎片会穿插到达，必须按整数槽位 `index` 分别拼齐。
+  2. **1:1 回执不变量（`tool_call_id`）**：模型一次发起 3 个工具调用，就必须原封不动回传 3 条带对应 ID 的结果，哪怕其中 1 个失败。
+  3. **校验回灌自愈（Validation Retry）**：参数类型或范围违规时，把精简报错当工具结果喂回模型，让它在有限次重试内自动改对。
+
 ## 1. 为什么必须解决它？（第一性原理与真实痛点）
 
 在真实生产流量里，超过一半的 Agent 运行时故障并非模型“不够聪明”，而是死在**模型输出流与工具函数接口之间的协议裂缝**上：
@@ -301,6 +329,8 @@ if __name__ == "__main__": asyncio.run(_demo())
 - [ ] 能实现限制最大重试次数的 Pydantic `ValidationError` 自愈回灌闭环，避免校验失败导致无限循环
 
 ## 6. 本地动手 Lab（写进 `./labs/`）
+
+> **Kata 快速开练（红→绿 TDD）**：打开 `./labs/exercise.py` 补全 `# TODO(Kata)`，运行 `python scripts/run-labs.py --node structured-tool-call` 验证（参考实现 `--mode solution --no-record`，故障演练 `--mode bugs`）。
 
 ### Lab 1：原生 HTTP + SSE 流式增量拼接器
 1. 在 `./labs/raw_sse_client.py` 中直接用 `httpx.AsyncClient.stream("POST", ...)` 调用本地 vLLM/Ollama 或云端 OpenAI 兼容接口（严禁使用 `openai` Python SDK）。

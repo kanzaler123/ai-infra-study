@@ -7,7 +7,7 @@ stageEn: Protocols & Isolation
 stageOrder: 2
 order: 1
 prereqs: [python-asyncio]
-crossPrereqs: []
+crossPrereqs: [http-json-api]
 status: todo
 deliverable: 手写支持客户端断连即取消后台任务的 SSE 流式接口与最小 JSON-RPC 2.0 帧解析器
 ---
@@ -15,6 +15,36 @@ deliverable: 手写支持客户端断连即取消后台任务的 SSE 流式接�
 # HTTP/SSE 与 RPC 协议
 
 > **章节定位**：LLM 流式输出底层是 **HTTP/1.1 Chunked + SSE**，MCP（Model Context Protocol）工具协议底层是 **JSON-RPC 2.0（over stdio / Streamable HTTP）**，高吞吐推理网关底层是 **连接池 Keep-Alive + 细粒度超时 + 断连取消传播**。看懂线上每一字节的线协议（Wire Protocol），才能真正掌控 SDK 黑盒之下的稳定性。
+
+## 0. 5 分钟零基础直觉（生活类比 + 极简可跑玩具）
+
+大模型聊天时为什么字是一个个“蹦”出来的，而 Agent 调用多个工具时为什么不会把结果张冠李戴？只需两个生活画面：
+
+- **SSE 流式输出（回转寿司传送带）**：普通 HTTP 就像点一桌满汉全席，厨房必须做完 20 道菜才端上来（等 25 秒）；SSE 则是做好一贯寿司（一个 Token）就顺着**同一条连接**推一盘出来，每盘用**空行（`\n\n`）**隔开。只要客人离座（点击“停止生成”），服务员必须立刻喊停后厨，别再浪费昂贵 GPU 算力！
+- **JSON-RPC 2.0 多路复用（咖啡店取餐号 `id`）**：你同时点了 1 杯冰美式（30 秒）和 1 份现烤华夫饼（5 分钟），店员给你 `#1` 和 `#2` 两张号牌。尽管华夫饼慢、美式先出，但只要每个包裹都贴着号牌 `id`，谁先回来都不会发错人；而“WiFi 密码已更新”这类广播（**Notification**）没有号牌，也绝不需要回复。
+
+运行下面 16 行代码，亲眼体验网络数据包被随机截断成碎片后，SSE 如何靠 `\n\n` 完美拼回完整消息：
+
+```python
+# 模拟网络把两条 SSE 消息在奇怪的字节位置切成了 3 段碎片
+chunks = ["data: 你", "好\n\ndata: 世", "界\n\n"]
+buf = ""
+events = []
+
+for piece in chunks:
+    buf += piece
+    while "\n\n" in buf:             # 只有见到空行才算收到一整帧！
+        frame, buf = buf.split("\n\n", 1)
+        if frame.startswith("data: "):
+            events.append(frame[6:])
+
+print("按空行重组出的完整 Token 帧:", events)  # ['你好', '世界']
+```
+
+**进入本节前记住这 3 个词**：
+1. **帧定界（Framing）**：网络传输是没有边界的字节流，SSE 用空行 `\n\n` 切帧，MCP 本地管道用换行 `\n` 切 JSON 帧。
+2. **请求号关联（JSON-RPC `id`）**：并发发出多条工具调用时，靠 `id` 把乱序返回的响应精准配回原来的等待者；没 `id` 的是通知（禁止回包）。
+3. **断连止损（Disconnect Cancel）**：前端一旦断开连接，服务端必须毫秒级取消后台模型生成，立刻释放显存 KV-Cache。
 
 ## 1. 为什么必须解决它？（第一性原理与真实痛点）
 
@@ -306,6 +336,8 @@ async def stream_tokens(request: Request):
 - [ ] 能在面试中清晰对比 Polling、SSE、WebSocket、gRPC 并为不同 AI/Agent 场景给出选型理由
 
 ## 6. 单卡 / 本地动手 Lab（写进 ./labs/）
+
+> **快速上手 TDD Kata（纯 CPU 零依赖）**：先打开 [`./labs/exercise.py`](./labs/exercise.py) 补全增量 `SSEParser`、JSON-RPC 2.0 编解码与乱序响应路由，再运行 `python scripts/run-labs.py --node network-sse-rpc` 从 RED 跑成 GREEN；运行 `--mode bugs` 可复现多行 SSE 切帧断裂与丢失 `id` 错乱配对故障（详见 [`./labs/README.md`](./labs/README.md)）。
 
 ### Lab 1：端到端 SSE 断连取消延迟实测
 - **目标文件**：`./labs/sse_cancel_server.py` 与 `./labs/sse_cancel_client.py`

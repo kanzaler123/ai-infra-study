@@ -1,6 +1,14 @@
+import importlib
+import os
+import sys
 import unittest
+from pathlib import Path
 
-from starter import PagedKVBlockManager
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+TARGET = os.environ.get("LAB_TARGET", "exercise")
+mod = importlib.import_module(TARGET)
+
+PagedKVBlockManager = mod.PagedKVBlockManager
 
 
 class TestPagedKVBlockManager(unittest.TestCase):
@@ -31,6 +39,18 @@ class TestPagedKVBlockManager(unittest.TestCase):
 
         mgr.free_sequence("s2")
         self.assertEqual(mgr.used_block_count, 0)
+
+    def test_append_across_block_boundary_without_unnecessary_cow(self):
+        mgr = PagedKVBlockManager(num_blocks=6, block_size=4)
+        # Exactly 1 full shared block
+        mgr.allocate_sequence("p1", [1, 2, 3, 4])
+        mgr.fork_sequence("p1", "p2")
+        # Appending to full shared block allocates a fresh block directly (no CoW needed!)
+        mgr.append_token("p2", 5)
+        self.assertEqual(mgr.cow_events, 0)
+        self.assertEqual(mgr.used_block_count, 2)
+        self.assertEqual(mgr.read_sequence_tokens("p1"), [1, 2, 3, 4])
+        self.assertEqual(mgr.read_sequence_tokens("p2"), [1, 2, 3, 4, 5])
 
     def test_oom_raises_memory_error(self):
         mgr = PagedKVBlockManager(num_blocks=2, block_size=4)

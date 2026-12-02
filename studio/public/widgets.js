@@ -1,4 +1,5 @@
 /* Zero-dependency Interactive Teaching Simulators for AI x Agent Infra Study Studio */
+import { mountExtraWidget } from './widgets-extra.js';
 
 function esc(s) {
   return String(s ?? '')
@@ -16,6 +17,7 @@ export function mountNodeWidget(container, widgetMeta, nodeId) {
   if (id === 'kv-paged-simulator') return mountKvPagedWidget(container, widgetMeta, nodeId);
   if (id === 'continuous-batching-sim') return mountContinuousBatchingWidget(container, widgetMeta);
   if (id === 'agent-runtime-sim') return mountAgentRuntimeWidget(container, widgetMeta, nodeId);
+  return mountExtraWidget(container, widgetMeta, nodeId);
 }
 
 /* ============================================================================
@@ -67,7 +69,7 @@ function mountRooflineWidget(container, meta) {
         <div class="widget-controls">
           <label class="widget-slider">
             <div class="widget-slider__row">
-              <span>GPU 峰值算力 $\\pi$</span>
+              <span>GPU 峰值算力 π</span>
               <strong data-out="peak">312 TFLOPS</strong>
             </div>
             <input type="range" min="40" max="2200" step="10" value="${st.peak}" data-in="peak" />
@@ -75,7 +77,7 @@ function mountRooflineWidget(container, meta) {
 
           <label class="widget-slider">
             <div class="widget-slider__row">
-              <span>HBM 显存带宽 $\\beta$</span>
+              <span>HBM 显存带宽 β</span>
               <strong data-out="bw">2.04 TB/s</strong>
             </div>
             <input type="range" min="0.4" max="8.0" step="0.05" value="${st.bw}" data-in="bw" />
@@ -127,10 +129,6 @@ function mountRooflineWidget(container, meta) {
       </div>
     </div>
   `;
-
-  // Fix inline literal math label inside span
-  container.querySelectorAll('.widget-slider__row span')[0].textContent = 'GPU 峰值算力 π';
-  container.querySelectorAll('.widget-slider__row span')[1].textContent = 'HBM 显存带宽 β';
 
   const peakIn = container.querySelector('[data-in="peak"]');
   const bwIn = container.querySelector('[data-in="bw"]');

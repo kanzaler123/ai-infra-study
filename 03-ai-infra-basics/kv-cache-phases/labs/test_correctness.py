@@ -1,11 +1,17 @@
+import importlib
+import os
+import sys
 import unittest
+from pathlib import Path
 import torch
 
-from starter import (
-    decode_attention_step_reference,
-    decode_attention_with_kv_cache,
-    kv_cache_bytes,
-)
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+TARGET = os.environ.get("LAB_TARGET", "exercise")
+mod = importlib.import_module(TARGET)
+
+decode_attention_step_reference = mod.decode_attention_step_reference
+decode_attention_with_kv_cache = mod.decode_attention_with_kv_cache
+kv_cache_bytes = mod.kv_cache_bytes
 
 
 class TestKVCachePhases(unittest.TestCase):
@@ -20,6 +26,27 @@ class TestKVCachePhases(unittest.TestCase):
             elem_bytes=2,
         )
         self.assertEqual(total_bytes, 4 * (1024**3))
+
+    def test_batch_and_dtype_scaling_invariants(self):
+        b1_bf16 = kv_cache_bytes(
+            num_layers=28,
+            num_kv_heads=4,
+            head_dim=128,
+            seq_len=32768,
+            batch_size=1,
+            elem_bytes=2,
+        )
+        # Qwen2.5-7B 32K BF16 = 1.75 GiB
+        self.assertEqual(b1_bf16, int(1.75 * (1024**3)))
+        b8_fp8 = kv_cache_bytes(
+            num_layers=28,
+            num_kv_heads=4,
+            head_dim=128,
+            seq_len=32768,
+            batch_size=8,
+            elem_bytes=1,
+        )
+        self.assertEqual(b8_fp8, 4 * b1_bf16)
 
     def test_cached_decode_matches_full_recompute_numerically_and_nbytes(self):
         torch.manual_seed(0)

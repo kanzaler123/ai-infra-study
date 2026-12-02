@@ -16,6 +16,33 @@ deliverable: 完成 Docker/gVisor/Firecracker 隔离架构分析，并实现容�
 
 > **多租户云端 Agent 沙箱的不可能三角**：上一节我们把 Docker 容器武装到了牙齿，但它有一个致命的物理上限——**所有容器共享同一个宿主机 Linux 内核**。而在多租户公有云 Agent 平台（如 E2B、Modal、AWS Lambda、Claude Code 云端沙箱）上，工程师必须同时满足三个看似矛盾的指标：**硬件级强隔离（零逃逸）**、**亚百毫秒级极速拉起（低冷启动）**以及**单机数百个沙箱高密度混部（低内存开销）**。理解 gVisor 与 Firecracker MicroVM，并亲手用暖池（Warm Pool）+ 内存快照打穿冷启动延迟，是 Agent Infra 面试的王牌硬核考点。
 
+## 0. 5 分钟零基础直觉（生活类比 + 极简可跑玩具）
+
+- **一句话大白话本质**：普通容器像合租房共享同一个 Linux 内核，多租户不安全；MicroVM 给每个租户配独立轻质“单人铁屋”，再提前预热一批空屋放在“暖池”里随拿随用、用完即毁。
+- **生活类比**：医院手术室要求每次用完彻底消杀重置（绝不能让下一位病人用带血迹的器材），但如果病人推进门才开始从零盖房间、搬设备，冷启动要等半小时；医院的做法是在后台始终维持 5 间已经消毒完毕的备用手术室（Warm Pool），病人一来 1 秒推入，用完立刻报废销毁并异步补建 1 间新房。
+- **极简可跑玩具（17 行体验“现盖冷启 vs 暖池秒拿 + 用完即毁”）**：
+
+```python
+import time
+from collections import deque
+
+def cold_boot(i: int) -> str:
+    time.sleep(0.03)  # 模拟冷启动耗时 30ms
+    return f"vm-{i}"
+
+pool = deque(cold_boot(i) for i in range(3))  # 后台预先预热 3 个空沙箱
+
+t0 = time.perf_counter(); vm_cold = cold_boot(99); cold_ms = (time.perf_counter() - t0) * 1000
+t1 = time.perf_counter(); vm_warm = pool.popleft(); warm_ms = (time.perf_counter() - t1) * 1000
+# 铁律：用完的 vm_warm 绝不 append 回 pool，直接销毁！
+print(f"冷启动={cold_ms:.1f}ms ({vm_cold}) vs 暖池命中={warm_ms:.2f}ms ({vm_warm}), 剩余预热={len(pool)}")
+```
+
+- **进入本节前记住这 3 个词**：
+  1. **共享内核 vs 硬件强隔离**：Docker 共享宿主机内核，gVisor 用用户态内核拦系统调用，Firecracker MicroVM 直接靠 KVM 给每租户独立极简内核。
+  2. **暖池与利特尔法则（Warm Pool）**：维持 $K \ge \lceil \lambda \cdot T_{\text{boot}} \rceil + B$ 个已预热沙箱，把 P95 拉起延迟从秒级砸进毫秒级，池空时平滑降级冷启。
+  3. **用后即毁（Destroy-on-Release）**：跑过不可信代码的沙箱归还后必须彻底销毁，绝不清洗复用，根除跨租户残留泄漏。
+
 ## 1. 为什么必须解决它？（第一性原理与真实痛点）
 
 1. **共享内核逃逸的合规红线**：Linux 内核代码量超 3000 万行，每年都会披露高危内核提权漏洞（如 Dirty Pipe、Netfilter、`io_uring` 越界写）。哪怕容器开了 `--cap-drop=ALL` 和默认 Seccomp，只要不同用户的不可信代码跑在同一个内核上，一次内核 0-day 就可能跨租户窃取内存。
@@ -321,6 +348,8 @@ if __name__ == "__main__":
 - [ ] 掌握 OverlayFS / `dm-thin` 等 Copy-on-Write 文件系统在多沙箱共享只读基础镜像时的零拷贝价值
 
 ## 6. 本地动手 Lab（写进 ./labs/）
+
+> **Kata 快速开练（红→绿 TDD）**：打开 `./labs/exercise.py` 补全 `# TODO(Kata)`，运行 `python scripts/run-labs.py --node microvm-warmpool` 验证（参考实现 `--mode solution --no-record`，故障演练 `--mode bugs`）。
 
 ### Lab 1：实测 `DockerSandboxManager` 按需冷启动的 P50 / P95 / P99 基线
 1. 将上一节实现的 `DockerSandboxManager` 适配为上文 `SandboxBackend` 接口（写入 `./labs/docker_warmpool_bench.py`）。

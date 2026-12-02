@@ -16,6 +16,28 @@ deliverable: 单卡跑 SGLang/vLLM 压测多轮 Agent 负载，量化 Radix/Pref
 
 > **定位**：多轮 Coding / Research Agent 的推理负载与单轮对话有本质差异——单条任务往往持续 10~30 轮，前缀重叠率高达 **90%+**，且每轮之间存在 1~10 秒的沙箱或外部 API 等待空白期。打通**上层 Context 编译纪律**与**底层 KV Cache 分层缓存、前缀感知路由**，是 AI Infra × Agent Infra 交叉面收益最高、面试追问最密的实战方向。
 
+## 0. 5 分钟零基础直觉（生活类比 + 极简可跑玩具）
+
+- **一句话白话**：多轮 Agent 每一轮都会把“系统规则 + 工具说明书 + 历史对话”整段再发给模型一次；**Prefix KV Cache** 就是把前面已经算过的记忆草稿存下来直接复用，别让 GPU 像失忆一样每轮从第一页重读整本教材。
+- **生活类比（餐厅翻台 vs 熟客留座）**：
+  - 把 GPU 显存想象成一家只有 10 张桌子的小馆子，一位正在写代码的 Agent 客人先点了一桌大菜（4096 tokens 的 Prefill 计算），吃到一半出去接个 3 秒电话（去沙箱跑 `pytest`）。
+  - 如果老板立刻把桌上的菜全倒掉（**立即驱逐 `TTL=0`**），客人 3 秒后回来就得重新炒一遍全套大菜；
+  - 如果老板给他放一块“**留座 5 秒**”的小牌子（**Continuum KV Cache TTL**），或者人满时先帮他端到旁边备餐台保温（**LMCache CPU DRAM 卸载**），客人回来 0.04 秒就能接着吃；
+  - 但要是客人每次坐下前都把菜单第一行改成“当前时间 14:03:01”（**头部注入动态时间戳**），厨师就会以为换了新菜谱，保温台里所有半成品瞬间全部作废！
+- **极简可跑玩具（15 行纯 Python 看懂 20 轮重复计算黑洞）**：
+
+```python
+# 零依赖运行：对比 20 轮 Agent「无前缀复用」vs「开启前缀缓存」的总 Prefill 计算量
+P0, delta, turns = 4096, 512, 20
+no_cache_tokens = sum(P0 + t * delta for t in range(turns))   # 每轮从头重算
+with_cache_tokens = P0 + (turns - 1) * delta                  # 只算每轮新增后缀
+saved_pct = (1 - with_cache_tokens / no_cache_tokens) * 100
+print(f"无缓存总 Prefill: {no_cache_tokens:,} tokens")
+print(f"有缓存总 Prefill: {with_cache_tokens:,} tokens (省下 {saved_pct:.1f}% 重复算力!)")
+```
+
+> 接下来进入 `§1` 与 `§2`，你将看到工业界如何用 RadixAttention、Continuum TTL、LMCache 与前缀感知路由把这套“留座与保温台”机制做到毫秒级。
+
 ## 1. 为什么必须解决它？（第一性原理与真实痛点）
 
 设想一个 20 轮 Coding Agent：初始 System Prompt + Tool Schemas 占 $P_0 = 4096$ tokens，每轮新增推理与工具输出 $\Delta = 512$ tokens。若推理引擎每次都从头 Prefill，总 Prefill 计算量呈二次方增长：
@@ -296,6 +318,8 @@ if __name__ == "__main__":
 - [ ] 完整跑通单卡 SGLang/vLLM 并发压测并保留前后对比数据表与监控日志
 
 ## 6. 动手 Lab / 实战任务
+
+> **内置 Red→Green Kata 速跑（Tier 0 纯 CPU）**：先跑 `python scripts/run-labs.py --node agentic-prefix-kv` 观察红灯（`TODO`），在 `labs/exercise.py` 实现链式前缀块哈希与 Continuum TTL 保活缓存直到全绿，再用 `--mode bugs` 观察头部时间戳失效与立即驱逐风暴（参考实现见 `labs/solution.py`）。
 
 ### Lab 1：单卡多轮 Agent 前缀缓存消融实验
 - **执行步骤**：在单张 NVIDIA GPU 上启动 SGLang（或 vLLM 开启 `--enable-prefix-caching`），使用第 3 节脚本配置 `concurrency=16, turns=10, tool_wait_s=2.0`，分别采集 3 组数据：① 关闭 Prefix Caching；② 开启 Prefix Caching + `stable` 模式；③ 开启 Prefix Caching + `bust_timestamp` 模式。同时从 `/metrics` 导出真实 `prefix_cache_hit_rate`。

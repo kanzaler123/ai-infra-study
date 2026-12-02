@@ -2,15 +2,24 @@
 
 from __future__ import annotations
 
+import importlib
+import os
+import sys
 import time
+from pathlib import Path
 import torch
-from starter import decode_attention_step_reference, decode_attention_with_kv_cache
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+TARGET = os.environ.get("LAB_TARGET", "solution")
+mod = importlib.import_module(TARGET)
+decode_attention_step_reference = mod.decode_attention_step_reference
+decode_attention_with_kv_cache = mod.decode_attention_with_kv_cache
 
 
 def main() -> None:
     device = "cuda" if torch.cuda.is_available() else "cpu"
     d = 64
-    print(f"Device: {device} | head_dim={d}")
+    print(f"Target: {TARGET} | Device: {device} | head_dim={d}")
     for seq_len in (64, 128, 256):
         q = torch.randn(seq_len, d, device=device)
         k = torch.randn(seq_len, d, device=device)

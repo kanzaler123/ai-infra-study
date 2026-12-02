@@ -16,6 +16,35 @@ deliverable: 用 torch.profiler 抓取小模型 Trace，在 Perfetto 标出 Laun
 
 > **章节定位**：AI Infra 性能工程的第一铁律是 **“先观测，再假设，后优化（Profile first, never guess）”**。本章在 PyTorch 层打通 **Kineto/Perfetto 时间线剖析**、**Memory Snapshot 显存取证**，以及 **`torch.compile`（Dynamo + AOTAutograd + Inductor/Triton）算子融合直觉**，为后续深入 Roofline、手写 Triton/CUDA 与 `nsys`/`ncu` 打下坚实桥梁。
 
+## 0. 5 分钟零基础直觉（生活类比 + 极简可跑玩具）
+
+花大价钱买了一张顶级 GPU，结果训练或推理还是慢吞吞，就像雇了一位切菜飞快的米其林主厨，却发现每小时只出 5 盘菜——你不能靠猜，得先装一台**厨房高速监控（Profiler）**回放时间线：
+
+- **未融合小算子的“反复回冰柜税”**：切菜、撒盐、拌酱、装盘本来可以在案板上**一口气做完**，结果旧流程每做一步都把碗放回大冰柜（HBM 显存）再拿出来——**算子融合（`torch.compile`）**就是把这 5 步合成 1 趟搬运，计算量一点没少，耗时却瞬间砍掉 3–5 倍！
+- **发射空泡（Launch Bubbles）**：监控回放里，如果主厨每切 2 秒钟就要干站 10 秒等前台念下一道菜（CPU Python 派发太慢），时间线上就会出现大片刺眼白块——这就是 **CPU Launch-Bound**，靠 **CUDA Graphs** 把一整套菜单一次打包塞给后厨就能抹平空泡。
+- **图断裂（Graph Break）**：好不容易把菜谱打包成一条高速流水线，你偏在中间插一句“尝一口咸不咸再决定（`if x.sum() > 0:`）”，流水线被迫拦腰截断退回手工操作。
+
+运行下面 15 行 Python 玩具，10 秒算出一条 GPU 时间线上“主厨真正在干活的比例”和“等菜单发呆的空泡比例”：
+
+```python
+# 模拟 4 个 GPU 算子在时间轴上的 [开始微秒, 结束微秒]
+gpu_kernels = [(0, 12), (28, 40), (56, 68), (85, 97)]
+
+total_span = gpu_kernels[-1][1] - gpu_kernels[0][0]
+busy_us = sum(end - start for start, end in gpu_kernels)
+bubble_us = total_span - busy_us
+
+print(f"总时长: {total_span} us | GPU 实干: {busy_us} us ({busy_us/total_span:.1%})")
+print(f"空泡发呆: {bubble_us} us ({bubble_us/total_span:.1%}) -> 典型 CPU 发射慢于 GPU！")
+# 对比算子融合流量：5 步未融合搬运 10 次显存 vs 融合后仅搬运 2 次 -> 理论省 5x 流量
+print(f"5 步逐元素算子融合 HBM 流量压缩比: {(2 * 5) / 2:.1f}x")
+```
+
+**进入本节前记住这 3 个词**：
+1. **时间线空泡（Idle Gap / Bubble）**：Perfetto 里 GPU 算子块之间的白色缝隙，往往暴露了 CPU 派发慢或 `.item()` 同步停顿。
+2. **算子融合（Operator Fusion）**：把连续几个访存型小算子合成 1 个 GPU Kernel，把多次慢速 HBM 读写压缩为 1 读 1 写。
+3. **图断裂（Graph Break）**：`torch.compile` 遇到数据依赖 `if` 或 `.item()` 时被迫把计算图拦腰切开，导致断裂两侧无法融合。
+
 ## 1. 为什么必须解决它？（第一性原理与真实痛点）
 
 根据 **阿姆达尔定律（Amdahl's Law）**，如果只优化占总耗时 15% 的模块，就算把它提速到无限快，端到端也只能加速 `1.18×`。没有时间线剖析工具盲目改代码，几乎注定白费力气。在单卡 PyTorch Eager 模式下，绝大多数低利用率问题都逃不出三大真实痛点：
@@ -286,6 +315,8 @@ if __name__ == "__main__":
 - [ ] 会采集 `torch.cuda.memory._dump_snapshot` 并在 PyTorch Memory Viz 中定位瞬时显存峰值与外部碎片
 
 ## 6. 单卡 / 本地动手 Lab（写进 ./labs/）
+
+> **快速上手 TDD Kata（纯 Python 跨平台可跑，无需 GPU）**：打开 [`./labs/exercise.py`](./labs/exercise.py) 动手实现 Chrome/Perfetto Trace 时间线解析器（区间合并算真实 GPU 利用率与发射空泡率）、同步停顿点（`aten::item` / `cudaStreamSynchronize`）检测器、Graph Break 热点归因与融合加速比估算，运行 `python scripts/run-labs.py --node pytorch-profiler` 验证通关；运行 `--mode bugs` 可复现多流重叠算超 100% 利用率与图断裂退化陷阱（详见 [`./labs/README.md`](./labs/README.md)）。
 
 ### Lab 1：小 Transformer Block 的 Perfetto 全链路剖析与显存瀑布取证
 - **目标文件**：`./labs/profile_transformer.py` 与 `./labs/perfetto_findings.md`

@@ -16,6 +16,35 @@ deliverable: 拆解 Sarathi-Serve/DistServe 原理，在单卡实测长 Prompt �
 
 > **为什么要学**：基础的 Continuous Batching（迭代级连续批处理）一旦撞上 16K–64K 长上下文请求（例如 Coding Agent 塞进整个仓库代码或长文档 RAG），单次漫长的 Prefill 会瞬间把同卡上所有正在流式输出的 Decode 用户卡死数百毫秒甚至数秒。**Chunked Prefill（分块预填充）** 与 **PD Disaggregation（预填充-解码分离）** 是现代高 Goodput 大模型推理引擎（vLLM V1 / SGLang / TensorRT-LLM / Mooncake）的两大核心架构解法。
 
+## 0. 5 分钟零基础直觉（生活类比 + 极简可跑玩具）
+
+- **一句话人话本质**：当一位发了整本书（16K 字）的新用户和 8 位正在流式看回答的老用户挤在同一张 GPU 上时，不切块就会让 8 位老用户集体卡死半秒；**Chunked Prefill** 把长文切成小段见缝插针，**PD 分离**则干脆开两家专卖店彻底互不打扰。
+- **生活类比**：一家咖啡店只有一台咖啡机。平时 8 位老客每次只要加一小口牛奶（Decode，每次 15ms）；突然冲进来一位要现磨 160 杯团购单的大客户（16K Prefill，一口气霸占机器 350ms），8 位老客瞬间全被晾在柜台前！
+  - **Chunked Prefill（分块搭便车）**：店员把 160 杯拆成每批 10 杯，每做完 10 杯顺手给 8 位老客续杯，老客几乎无感卡顿；
+  - **PD 分离**：大店直接把门店拆成 **A 店（专接大团购 Prefill）** 和 **B 店（专做快速续杯 Decode）**，A 店做完底料用高速传送带（RDMA/NVLink）发给 B 店，两拨客人都拿到极致体验！
+- **16 行零依赖可跑玩具**（对比混部卡死 vs 切 16 块 vs PD 分离下的并发老客 P99 卡顿）：
+
+```python
+t_dec = 18.0       # 8 条在线 Decode 每步正常耗时 (ms)
+t_pre_full = 320.0 # 1 条 16K 长 Prompt 整块 Prefill 耗时 (ms)
+
+# 1. 传统混部：第 10 步整块长 Prefill 独占 GPU，老客瞬间吃下 338ms 停顿
+colocated_p99 = t_pre_full + t_dec
+# 2. Chunked Prefill (切 16 块每块 1024 Tok)：每步只做 1/16 长文 + 顺带捎上 8 条 Decode
+chunked_step  = t_pre_full / 16 + 4.0  # 捎带 Decode 几乎白嫖权重带宽
+# 3. PD 分离：Decode 节点完全独立，零干扰！
+pd_p99        = t_dec
+
+print(f"传统混部 Colocated | 老客最惨卡顿 = {colocated_p99:6.1f} ms (严重 Generation Stall!)")
+print(f"分块预填充 Chunked | 老客单步上限 = {chunked_step:6.1f} ms (卡顿暴降 {colocated_p99/chunked_step:.1f}x!)")
+print(f"PD 物理分离 Disagg | 老客单步耗时 = {pd_p99:6.1f} ms (100% 零干扰!)")
+```
+
+- **进入本节前记住这 3 个词**：
+  1. **Generation Stall（生成卡顿）**：长 Prefill 独占 GPU 把同卡在线 Decode 的 TPOT 砸穿数百毫秒；
+  2. **Piggybacking（搭便车）**：把少量 Decode Token 拼进 Prefill Chunk 同批前向，免费白嫖权重带宽；
+  3. **PD Disaggregation（预填充-解码分离）**：Prefill 与 Decode 拆到独立节点池，靠高速 RDMA 异步传 KV Cache。
+
 ## 1. 为什么必须解决它？（第一性原理与真实痛点）
 
 LLM 推理的两个阶段在硬件瓶颈上呈现出**极端撕裂的物理不对称性**。以单张 **H100 SXM**（BF16 Tensor Core $989\text{ TFLOPS}$，HBM3 带宽 $3.35\text{ TB/s}$，Roofline 拐点 $\text{AI}_{\text{ridge}} \approx 295\text{ FLOPs/Byte}$）运行 **Llama-3-8B（BF16，权重 $16\text{ GB}$）** 为例：
@@ -350,6 +379,8 @@ $$\text{Goodput} = \max\; \lambda \quad \text{s.t.}\quad P_{90/99}(\text{TTFT}) 
 - [ ] 能结合集群规模、互联带宽、Prompt 长度分布与双 SLO 要求，在 Chunked Prefill 与 PD 分离之间做出清晰架构选型
 
 ## 6. 单卡适配动手 Lab（写进 `./labs/`）
+
+> **TDD Kata 快速入口**：先在 `./labs/exercise.py` 实现混部 / Chunked Prefill / PD 分离干扰模拟器与 Goodput 计算器，再运行 `python scripts/run-labs.py --node chunked-pd-serving`（`--mode bugs` 复现 Generation Stall 与过碎 Chunk 二次 KV 重读）。
 
 ### Lab 1：单卡 vLLM / SGLang 混合干扰压测实验（`./labs/lab1_chunked_prefill_bench.py`）
 1. **实验步骤**：在单卡上用 vLLM（例如 `vllm serve Qwen/Qwen2.5-3B-Instruct --max-model-len 16384`）依次在以下 4 组配置下运行第 3 节的混合干扰脚本：① 关闭 Chunked Prefill（`--no-enable-chunked-prefill`）；② 开启并设 `--max-num-batched-tokens 512`；③ `1024`；④ `2048`。采集 8 条短流的 P50 / P95 / P99 ITL（TPOT）以及长请求的 TTFT，绘制延迟对比柱状图。

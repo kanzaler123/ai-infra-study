@@ -2,9 +2,16 @@
 
 from __future__ import annotations
 
+import importlib
+import os
+import sys
 import time
+from pathlib import Path
 import torch
-from starter import gemm_arithmetic_intensity
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+TARGET = os.environ.get("LAB_TARGET", "solution")
+gemm_arithmetic_intensity = importlib.import_module(TARGET).gemm_arithmetic_intensity
 
 
 def main() -> None:
@@ -14,7 +21,7 @@ def main() -> None:
     k = n = 2048 if device == "cuda" else 512
     w = torch.randn(k, n, device=device, dtype=dtype)
 
-    print(f"Device: {device} | dtype: {dtype} | K=N={k}")
+    print(f"Target: {TARGET} | Device: {device} | dtype: {dtype} | K=N={k}")
     print(f"{'M':>6} | {'AI (F/B)':>10} | {'Latency (ms)':>13} | {'Achieved GFLOPS':>15}")
     print("-" * 54)
     for m in (1, 4, 16, 64, 256, 1024):

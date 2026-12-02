@@ -7,7 +7,7 @@ stageEn: Systems & Async
 stageOrder: 1
 order: 1
 prereqs: []
-crossPrereqs: []
+crossPrereqs: [python-core-eng, testing-debugging]
 status: todo
 deliverable: 手写带 Semaphore 限并发、单任务超时重试与优雅取消的 100 并发异步调度器
 ---
@@ -15,6 +15,38 @@ deliverable: 手写带 Semaphore 限并发、单任务超时重试与优雅取�
 # Python 异步并发模型
 
 > **章节定位**：现代 Agent 运行时（Harness / Tool Gateway / Multi-Agent Orchestrator）本质是一个高并发 IO 编排引擎——同时维持几十路 LLM 流式连接、并行调用多个外部工具与 MCP Server、实时处理超时重试与用户打断。如果不从事件循环与协作式调度的底层吃透 `asyncio`，极易写出“假异步”、连接泄漏或取消失控的脆弱系统。
+
+## 0. 5 分钟零基础直觉（生活类比 + 极简可跑玩具）
+
+想象你独自开一家奶茶店（**单线程事件循环**），同时来了 5 位顾客点单，每杯茶都要等机器煮茶 2 秒：
+
+- **同步做法（傻等）**：接第 1 单 → 盯着煮茶机发呆 2 秒 → 出杯再接第 2 单。5 杯总共干耗 **10 秒**。
+- **异步做法（`asyncio`）**：接第 1 单按下煮茶键（`await` 交出双手）→ 立刻去接第 2、3、4、5 单 → 哪台机器“叮”响了（系统就绪通知）就先给谁封口。5 杯几乎并行完成，只需 **2 秒**！
+- **唯一禁忌**：如果你在柜台里突然蹲下来手工剥 10 分钟核桃（`time.sleep` 或纯同步死算），所有煮茶机“叮”响了也没人管，全店直接卡死。
+
+把下面 15 行代码直接保存运行，亲眼看看“1 个人同时盯 5 台煮茶机”：
+
+```python
+import asyncio, time
+
+async def make_tea(order_id: int) -> str:
+    print(f"订单 {order_id}: 下锅煮茶（交出双手去接下一单）")
+    await asyncio.sleep(0.3)  # 模拟等网络/煮茶，不堵住其他人
+    return f"订单 {order_id} 出杯"
+
+async def main():
+    t0 = time.perf_counter()
+    # 5 单并发起跑，总耗时约 0.3s 而不是 1.5s！
+    done = await asyncio.gather(*(make_tea(i) for i in range(1, 6)))
+    print(f"全部完成: {done} | 总耗时 {time.perf_counter() - t0:.2f}s")
+
+asyncio.run(main())
+```
+
+**进入本节前记住这 3 个词**：
+1. **`await`（先忙别的）**：遇到网络/磁盘慢等待时主动让出 CPU，等结果好了再接着跑。
+2. **信号量（`Semaphore` / 灶台上限）**：同时最多只煮 $K$ 杯，防止一口气接 2000 单把厨房炸穿。
+3. **取消传播（`CancelledError`）**：顾客退单时必须一路通知后厨停火，绝不能吞掉取消信号继续白做。
 
 ## 1. 为什么必须解决它？（第一性原理与真实痛点）
 
@@ -309,6 +341,8 @@ if __name__ == "__main__":
 - [ ] 能用 `asyncio.create_subprocess_exec` 双向流式读写子进程 `stdin`/`stdout`，并防止 64 KB 管道死锁
 
 ## 6. 单卡 / 本地动手 Lab（写进 ./labs/）
+
+> **快速上手 TDD Kata（纯 CPU 零依赖）**：先打开 [`./labs/exercise.py`](./labs/exercise.py) 补全 `# TODO(Kata)` 骨架，再运行 `python scripts/run-labs.py --node python-asyncio` 从 RED 跑成 GREEN；卡壳时可查看 [`./labs/README.md`](./labs/README.md) 的三阶渐进提示、用 `--mode bugs` 亲眼复现信号量内退避与吞掉取消信号故障，或用 `--mode solution` 校验参考实现。
 
 ### Lab 1：带压测统计与 `Ctrl+C` 优雅取消的 100 并发异步调度器
 - **目标文件**：`./labs/async_scheduler.py`

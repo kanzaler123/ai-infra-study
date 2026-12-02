@@ -16,6 +16,31 @@ deliverable: 通关 Triton Puzzles 核心题并单卡手写 Fused Softmax + RMSN
 
 > **定位**：对于熟悉 Python/PyTorch 的工程师，**OpenAI Triton** 是跨入 GPU 算子编写的最短路径——你只需用 Block 级（张量瓦片）视角设计数据分块与片上复用，编译器自动完成合并访存、Shared Memory 调度与软件流水线；几十行 Python 代码就能写出在带宽上超越原生多步 PyTorch **2.5×–4×** 的融合算子。
 
+## 0. 5 分钟零基础直觉（生活类比 + 极简可跑玩具）
+
+- **一句话人话本质**：算子融合（Kernel Fusion）就是把本来要反复把半成品“搬回大仓库再扛出来”的 5 道工序，合并成工人**一次搬到工位上连做 5 步再送回**，直接省掉 75% 的搬运时间。
+- **生活类比**：你要给 10,000 个苹果做“洗净 → 削皮 → 切块 → 装盒”。未融合的朴素 PyTorch 就像 4 个各自独立的车间：1 号车间把 10,000 个苹果从冷库搬出来洗完再搬回冷库；2 号车间再全搬出来削皮再搬回去……全程搬运 8 趟！Triton 融合算子则是让每位工人一次抱一筐苹果（一个 **Block Tile**）坐在桌前把 4 步一气呵成，冷库进出从 **8 趟直降到 2 趟（1 进 1 出）**，瞬间提速 3–4 倍。
+- **14 行零依赖可跑玩具**（算清朴素 Softmax 5 个算子 vs Triton 单次融合的片外显存搬运量）：
+
+```python
+M, N, elem_bytes = 4096, 4096, 2  # 4096x4096 BF16 张量 (32 MiB)
+V_mb = (M * N * elem_bytes) / (1024 ** 2)
+
+# 朴素 Softmax 拆成 5 个独立算子，每次都要读写片外 HBM：
+naive_passes = [("max", 1), ("sub", 2), ("exp", 2), ("sum", 1), ("div", 2)]
+naive_mb = sum(p * V_mb for _, p in naive_passes)
+fused_mb = 2 * V_mb  # Triton 融合：1 次读入 SRAM/寄存器 + 1 次写出结果
+
+print(f"单张量体积 = {V_mb:.1f} MiB")
+print(f"未融合 5 算子总 HBM 搬运 = {naive_mb:.1f} MiB ({sum(p for _,p in naive_passes)}x 趟)")
+print(f"Triton 单核融合 HBM 搬运 = {fused_mb:.1f} MiB (2x 趟) -> 理论提速 {naive_mb/fused_mb:.1f}x!")
+```
+
+- **进入本节前记住这 3 个词**：
+  1. **Kernel Fusion（算子融合）**：消灭中间结果落盘 HBM，把多步搬运压回 1 读 1 写；
+  2. **Block Tile（瓦片程序）**：Triton 面向整块张量切片写代码，不用手工操心单线程坐标；
+  3. **FP32 内部累加**：输入可以是 FP16/BF16，但片上求和/指数必须转 FP32，防止溢成 `NaN`。
+
 ## 1. 为什么必须解决它？（第一性原理与真实痛点）
 
 在 Roofline 模型中我们已经看到，LLM 里的非矩阵乘算子（`Softmax`、`RMSNorm`、`LayerNorm`、`RoPE`、`SwiGLU`、`Residual Add`）全部是极度 **Memory-bandwidth-bound** 的（算术强度仅 0.2~2 FLOPs/Byte）。
@@ -285,6 +310,8 @@ if __name__ == "__main__":
 - [ ] 客观认知 Triton 的能力边界，知道何时仍需回退 CUDA / CUTLASS / CuTe
 
 ## 6. 单卡动手 Lab（写进 ./labs/）
+
+> **TDD Kata 快速入口**：先在 `./labs/exercise.py` 实现 Block-Tiled Fused Softmax & RMSNorm 及 HBM 流量计数器，再运行 `python scripts/run-labs.py --node triton-kernels`（`--mode bugs` 复现 `other=0.0` 全负数崩溃与 FP16 溢出）。
 
 ### Lab 1：手写 Fused Softmax 与 Fused RMSNorm 并超越原生 PyTorch
 1. 将第 3 节代码存为 `./labs/triton_fused_ops.py` 运行（确保环境已安装 `triton`，Linux 直接可用；Windows 需 WSL2 或 `triton-windows`）。

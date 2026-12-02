@@ -16,6 +16,32 @@ deliverable: 用 SQLite FTS5 + 本地向量 + RRF 搭建混合记忆库，在 30
 
 > **核心定位**：单次会话的 Context Window 再大，也装不下整个代码仓库、团队知识库以及跨天的用户偏好与历史经验。不靠黑盒 RAG 框架，从零亲手搭建一套**「SQLite FTS5 稀疏检索 + 本地向量稠密检索 + RRF 融合 + 三层记忆治理」**的无黑盒混合引擎，才能彻底看透 Agent Memory 与检索召回的真实边界。
 
+## 0. 5 分钟零基础直觉（生活类比 + 极简可跑玩具）
+
+- **一句话大白话本质**：只靠关键词搜容易错过“换种说法”的笔记，只靠语义向量搜又常漏掉精确报错码；把两路结果按名次合并（RRF），再把过时的旧笔记标上作废，Agent 才能又准又稳地翻记忆。
+- **生活类比**：找一份技术资料，图书管理员 A 只按书名精确编号查（像 BM25，搜 `ERR_4092` 百发百中），管理员 B 懂行话能听懂你的大白话描述（像向量检索，听懂“显存碎了”就是 `PagedAttention`）。让他们各自交出 Top-5 榜单，谁在两张榜单上综合名次靠前（RRF 投票）就优先拿给模型看！
+- **极简可跑玩具（15 行体验“BM25 排名 + 向量排名 → RRF 无参融合”）**：
+
+```python
+bm25_rank = ["doc_err_4092", "doc_paged_kv", "doc_docker"]
+dense_rank = ["doc_semantic_gpu", "doc_paged_kv", "doc_err_4092"]
+
+def rrf_merge(list_a: list[str], list_b: list[str], k: int = 60) -> list[tuple[str, float]]:
+    scores: dict[str, float] = {}
+    for lst in (list_a, list_b):
+        for rank, doc_id in enumerate(lst, start=1):
+            scores[doc_id] = scores.get(doc_id, 0.0) + 1.0 / (k + rank)
+    return sorted(scores.items(), key=lambda x: -x[1])
+
+for doc, score in rrf_merge(bm25_rank, dense_rank):
+    print(f"{doc:<18} -> RRF={score:.5f}")
+```
+
+- **进入本节前记住这 3 个词**：
+  1. **稀疏 + 稠密双路召回**：SQLite FTS5（BM25）专打精确报错码与符号，余弦向量专打同义改写与概念查询。
+  2. **倒数排名融合（RRF）**：不比原始分数的绝对大小，只按两路排名的 $1/(60+\text{rank})$ 相加，免调权且双路共识自然登顶。
+  3. **冲突覆盖（Superseding）**：新偏好或新规范入库时软作废旧记录，防止过时结论反复被召回带偏模型。
+
 ## 1. 为什么必须解决它？（第一性原理与真实痛点）
 
 许多团队上线 Agent 记忆与知识检索时，直接“切片 → 调 Embedding → 扔进向量库 → Top-5 塞进 Prompt”，实战中很快就会遭遇四类经典翻车：
@@ -273,6 +299,8 @@ if __name__ == "__main__":
 - [ ] 能在自建评测集上独立测量并对比不同检索方案的 `Recall@5`、`MRR@5` 与查询延迟
 
 ## 6. 本地动手 Lab（写进 `./labs/`）
+
+> **Kata 快速开练（红→绿 TDD）**：打开 `./labs/exercise.py` 补全 `# TODO(Kata)`，运行 `python scripts/run-labs.py --node hybrid-memory` 验证（参考实现 `--mode solution --no-record`，故障演练 `--mode bugs`）。
 
 ### Lab 1：SQLite FTS5 + 本地 Embedding + RRF 混合检索引擎
 1. 在 `./labs/hybrid_engine.py` 中，将上面骨架的 `embed_fn` 替换为真实的本地单卡/CPU Embedding 模型（如 `BAAI/bge-small-zh-v1.5` 或 `Qwen3-Embedding`，用 `sentence-transformers` 或 `torch` 推理并用 `numpy` 做向量矩阵点积加速）。

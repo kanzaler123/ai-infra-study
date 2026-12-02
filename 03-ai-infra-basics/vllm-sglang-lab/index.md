@@ -16,6 +16,33 @@ deliverable: 在单卡部署 vLLM/SGLang 跑通多并发压测，绘制并发-TT
 
 > **定位**：阶段 3 的终极收官——把前六章学到的 GPU 硬件上限、Roofline 拐点、KV Cache 账本、PagedAttention 与 Continuous Batching 全部映射回真实生产引擎（**vLLM** / **SGLang**），在你的单张 NVIDIA GPU 上亲手跑出压测曲线，摸清 **CUDA Graph** 与 **SLO Goodput 拐点**的真实手感。
 
+## 0. 5 分钟零基础直觉（生活类比 + 极简可跑玩具）
+
+- **一句话人话本质**：把模型真正跑上线时，光看“每秒最多能吐多少字”会骗死人——你必须同时盯住首字快不快（TTFT）、吐字卡不卡（TPOT），并用 **CUDA Graph** 把 CPU 一条条发号施令的空隙彻底压平。
+- **生活类比**：
+  - **CUDA Graph**：像餐厅大厨炒一道 250 个小动作的菜。Eager 模式是老板站在旁边每做完 1 个动作才喊一声“倒油！”“放盐！”（光喊口令就耽误一半时间）；CUDA Graph 则是提前把 250 个动作录成一张完整食谱贴在灶台前，老板只喊 **1 声“按 3 号套餐开炒！”**，大厨一气呵成零停顿！
+  - **Goodput（有效吞吐）**：餐厅把 100 桌客人全放进大厅硬接单，虽然总上菜量看似最高，但每桌都要等 1 小时（全员差评退单）——真正赚钱的是“在客人耐心红线内准时上菜的有效单量”。
+- **16 行零依赖可跑玩具**（一眼看穿低并发 CUDA Graph 提速 vs 过载 Goodput 归零）：
+
+```python
+# 1. CUDA Graph 摊销模型：单步 250 个小算子，每次 CPU 派发 20us (= 5.0ms 喊口令开销)
+cpu_dispatch_ms = 250 * 0.020
+for label, gpu_ms in [("低并发 B=1 ", 5.0), ("高并发 B=64", 60.0)]:
+    eager_ms = gpu_ms + cpu_dispatch_ms * (0.8 if gpu_ms <= 10 else 0.05)
+    graph_ms = gpu_ms + 0.015  # 1 次 cudaGraphLaunch
+    print(f"{label} | Eager={eager_ms:5.2f}ms vs Graph={graph_ms:5.2f}ms -> 提速 {eager_ms/graph_ms:.2f}x")
+
+# 2. Goodput vs 裸吞吐：SLO 要求 TTFT<=1000ms 且 TPOT<=50ms
+reqs = [(180, 22), (240, 25), (1450, 35), (2100, 48)]  # (ttft_ms, tpot_ms)
+good = sum(1 for ttft, tpot in reqs if ttft <= 1000 and tpot <= 50)
+print(f"4 条请求总完成=100%，但满足双 SLO 的 Goodput 达标率仅 {100*good/len(reqs):.0f}%!")
+```
+
+- **进入本节前记住这 3 个词**：
+  1. **CUDA Graph**：把几百个小算子预录成静态图，CPU 一键回放消除微秒级发射空泡；
+  2. **Goodput（有效吞吐）**：同时守住 TTFT 与 TPOT 服务红线（SLO）的真实有效产能；
+  3. **排队论膝点（Knee）**：并发接近饱和前延迟平缓，跨过临界点后等待时间指数爆炸。
+
 ## 1. 为什么必须解决它？（第一性原理与真实痛点）
 
 许多团队把模型权重塞进 HuggingFace `model.generate()` 搭个 FastAPI 就直接上线，结果一到真实多用户并发就全面雪崩：
@@ -253,6 +280,8 @@ if __name__ == "__main__":
 - [ ] 能用排队论 $W_q \propto \frac{\rho}{1-\rho}$ 与 KV 抢占机制解释高并发下 TTFT 突然指数飙升的现象
 
 ## 6. 单卡动手 Lab（写进 ./labs/）
+
+> **TDD Kata 快速入口**：先在 `./labs/exercise.py` 实现压测遥测分位数/Goodput 分析器与 CUDA Graph 摊销模型，再运行 `python scripts/run-labs.py --node vllm-sglang-lab`（`--mode bugs` 复现过载零 Goodput 与 `--enforce-eager` 陷阱）。
 
 ### Lab 1：单卡对比 Eager 模式 vs CUDA Graph 真实收益
 1. 选一个匹配你显存的模型（24G 卡推荐 `Qwen/Qwen2.5-3B-Instruct` 或 `Qwen/Qwen2.5-7B-Instruct` AWQ/BF16；8–12G 卡推荐 `Qwen/Qwen2.5-1.5B-Instruct`）。

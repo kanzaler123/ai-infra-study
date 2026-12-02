@@ -16,6 +16,28 @@ deliverable: 拆解 XGrammar 掩码重叠原理，手写极简 JSON Schema FSM L
 
 > **定位**：依赖 Prompt 祈祷 + Pydantic 捕获异常重试来保障 Agent 工具调用 JSON 合法，不仅无法做到 100% 合规，还会触发高昂的多轮重试延迟。**Constrained Decoding（语法受限解码）** 将形式语言自动机直接下沉到推理引擎的采样层，在每步 Decode 精确封禁非法 Token，实现“首跳 100% 合法 + 微秒级零感知开销”。
 
+## 0. 5 分钟零基础直觉（生活类比 + 极简可跑玩具）
+
+- **一句话白话**：大模型每次吐字前都会给词表里十几万个候选词打分（Logits）；**语法受限解码**就是在模型抽签前的最后一微秒，把所有“接在后面会破坏 JSON 语法”的词分数强制改写成 $-\infty$（抽中概率 0%），逼着它 100% 吐出合法格式。
+- **生活类比（填表防错镂空尺 + 印章快进）**：
+  - 以前靠 Prompt 祈祷模型“请务必只输出 JSON，千万别写废话”，就像口头叮嘱小朋友在白纸上工整填表——稍微分心就会多写一句“好的，以下是 JSON：”导致程序解析崩溃重来。
+  - **语法掩码（FSM Logits Mask）** 就像盖在纸上的一块动态**镂空模板尺**：当前格子只允许填 `true` 或 `false`，尺子就把其余 128,000 个字全遮死，笔尖根本落不到非法位置；
+  - **Jump-Forward 快进** 更聪明：遇到表里印死的固定字段名（如 `","code":`），根本不用等小朋友一笔一画慢慢写，直接“啪”一下盖个印章整段跳过！
+- **极简可跑玩具（12 行纯 Python 演示 $-\infty$ 掩码如何秒杀高分乱码）**：
+
+```python
+import math
+vocab = ["{", "}", "true", "JUNK"]
+logits = [0.2, -1.0, 1.5, 99.0]             # 模型发疯给乱码 JUNK 打了全场最高分 99.0
+allowed = [True, False, False, False]       # 当前在 JSON 开头，只允许输出 '{'
+masked = [s if ok else -math.inf for s, ok in zip(logits, allowed)]
+best_tok = vocab[max(range(len(vocab)), key=lambda i: masked[i])]
+print("无掩码选出:", vocab[max(range(len(vocab)), key=lambda i: logits[i])])
+print("加掩码选出:", best_tok, "| 掩码后得分:", masked)
+```
+
+> 接下来进入 `§1` 与 `§2`，你将看到工业界 XGrammar 如何在 128K 超大词表下用“99% 离线预编译 + CPU/GPU 重叠”把这套镂空尺压缩到 `<40 μs`。
+
 ## 1. 为什么必须解决它？（第一性原理与真实痛点）
 
 在生产级 Agent 系统中，只要使用 7B~32B 中小尺寸或 FP8/INT4 量化模型执行复杂嵌套 Tool Calling，自由生成就会频繁出现三大顽疾：
@@ -323,6 +345,8 @@ if __name__ == "__main__":
 - [ ] 掌握避免“语法牢笼”损伤推理质量的 Schema 设计规范（`thought` 前置 / 两阶段解码）
 
 ## 6. 动手 Lab / 实战任务
+
+> **内置 Red→Green Kata 速跑（Tier 0 纯 CPU）**：先跑 `python scripts/run-labs.py --node constrained-decoding` 观察红灯（`TODO`），在 `labs/exercise.py` 实现 JSON FSM 预编译位掩码与 Jump-Forward 确定性快进直到全绿，再用 `--mode bugs` 复现 `0.0` 误掩码与非法输出故障（参考实现见 `labs/solution.py`）。
 
 ### Lab 1：接入真实 HuggingFace Tokenizer 升级你的 FSM LogitsProcessor
 - **执行步骤**：把第 3 节的 `MiniFSMLogitsProcessor` 接入真实小模型（如 `Qwen/Qwen2.5-0.5B-Instruct` 151K 词表），分别测试：① 每步在线遍历全词表（朴素法）；② 离线预计算位图索引（缓存法），在复杂 Tool Call Schema 上生成 100 条结果并校验 JSON Schema。

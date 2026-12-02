@@ -16,6 +16,38 @@ deliverable: 接入兼容 OTel GenAI 语义的 Span 采集，输出含耗时瀑�
 
 > **没有可观测性，优化 Agent 就是盲人摸象**：传统 Web 服务的请求是一条线性 RPC 链路（耗时 50ms、状态码 200/500 一目了然）；而生产级 Agent 一次用户请求背后，往往嵌套着 15 轮推理迭代、3 个并发子 Agent、20 次 MCP 工具调用与代码沙箱执行，墙钟耗时 48 秒、最终输出了一句看似通顺却完全错误的结论。传统文本日志和 HTTP Access Log 对这类故障毫无办法——你必须建立基于 OpenTelemetry（OTel）的结构化全链路 Span 追踪体系。
 
+## 0. 5 分钟零基础直觉（生活类比 + 极简可跑玩具）
+
+- **一句话大白话本质**：给 Agent 一次任务里的每一轮思考、每一次工具调用和每一笔缓存折扣贴上父子编号和秒表，把“慢了 30 秒还莫名多花钱”的黑盒展开成一目了然的耗时瀑布图。
+- **生活类比**：快递从下单到签收慢了 3 天，如果只看到“状态：已送达（200 OK）”，你根本不知道堵在哪儿；贴上统一的物流总单号（`trace_id`）和每一站的扫码时间戳（`Span`），展开一看立刻发现“分拣站 A 卡了 68 小时、省外干线只用 4 小时”，精准止损。
+- **极简可跑玩具（16 行体验“父子 Span 嵌套计时 + 缓存命中率成本对比”）**：
+
+```python
+import time
+from contextlib import contextmanager
+
+spans, stack = [], []
+@contextmanager
+def span(name: str, **attrs):
+    parent = stack[-1] if stack else None
+    t0 = time.perf_counter() * 1000
+    stack.append(name)
+    try: yield
+    finally:
+        stack.pop()
+        spans.append((parent, name, round(time.perf_counter() * 1000 - t0, 1), attrs))
+
+with span("agent.run"):
+    with span("llm.chat", input_tok=4000, cached_tok=3400): time.sleep(0.03)
+    with span("tool.pytest"): time.sleep(0.02)
+for p, n, ms, a in spans: print(f"{p or 'ROOT'} -> {n}: {ms}ms | attrs={a}")
+```
+
+- **进入本节前记住这 3 个词**：
+  1. **Trace & Span 树**：一次完整任务共用一个 `trace_id`，内部每步操作各自是一个带 `parent_span_id` 的 Span 节点。
+  2. **`contextvars` 与 `traceparent`**：进程内异步并发靠 `ContextVar` 隔离父子关系不串树，跨进程 HTTP/MCP 靠 W3C `traceparent` 请求头接力。
+  3. **GenAI 语义指标**：把 `input_tokens`、`cache_read.input_tokens`、`output_tokens` 与 `finish_reasons` 绑定进 Span，专抓“返回 200 却悄悄失血”的隐性故障。
+
 ## 1. 为什么必须解决它？（第一性原理与真实痛点）
 
 以下是生产 Agent 上线后最常见、也最难用 `print` / 普通日志定位的三类事故：
@@ -329,6 +361,8 @@ if __name__ == "__main__":
 - [ ] 能根据 Trace 瀑布图和缓存命中率曲线，快速定位 Prefill 缓存失效、工具长尾超时和静默截断故障
 
 ## 6. 本地动手 Lab（写进 ./labs/）
+
+> **Kata 快速开练（红→绿 TDD）**：打开 `./labs/exercise.py` 补全 `# TODO(Kata)`，运行 `python scripts/run-labs.py --node otel-tracing` 验证（参考实现 `--mode solution --no-record`，故障演练 `--mode bugs`）。
 
 ### Lab 1：为多 Agent Runtime + 跨进程工具服务接入全链路 OTel 追踪
 1. 将上文的 `AsyncOTelTracer`（或官方 `opentelemetry-sdk` + `OTLPSpanExporter`）集成到你的 `MultiAgentOrchestrator` 与一个独立的本地 HTTP/MCP Tool Server 中，确保每个并发 Worker 生成的子 Span 准确挂在对应 `agent.subagent` 之下，且跨 HTTP 请求通过 `traceparent` 保持同一 `trace_id`。

@@ -16,6 +16,38 @@ deliverable: 实现独立 Tool Gateway，具备风险分级、高危审批钩子
 
 > **核心定位**：LLM 本质上是**不可信调用方（Untrusted Caller）**——它随时可能产生参数幻觉，或被网页/邮件/代码注释里潜伏的**间接提示注入（Indirect Prompt Injection）**劫持。如果 Agent Runtime 直接裸调本地 Shell、文件系统或业务写 API，一次越权或一次盲目重试就足以酿成生产事故。`ToolGateway` 就是立在模型与真实世界之间的**「零信任防火墙 + 分布式流量治理层」**。
 
+## 0. 5 分钟零基础直觉（生活类比 + 极简可跑玩具）
+
+- **一句话大白话本质**：永远不要把大模型当成“可信的自己人”，在模型和真实数据库/命令行之间竖一道铁门——高危操作要人批、上游挂了自动跳闸、返回内容先给密码打码。
+- **生活类比**：银行柜台不会因为实习生口头保证“我绝不乱转账”就把金库大门敞开：查余额直接放行（`READ`），大额转账必须主管刷卡审批（`DANGEROUS + HITL`），外部征信系统连挂 3 次就先挂“暂停服务”牌子不再硬撞（熔断器），递出来的回执单还要把银行卡密码涂黑（脱敏）。
+- **极简可跑玩具（17 行体验“高危拦截 + 失败跳闸 + 密钥打码”）**：
+
+```python
+import re
+
+failures, circuit_open = 0, False
+def gateway(tool: str, risk: str, approved: bool, raw_output: str) -> str:
+    global failures, circuit_open
+    if risk == "DANGEROUS" and not approved:
+        return "[BLOCKED] 高危操作缺少人工审批"
+    if circuit_open:
+        return "[CIRCUIT_OPEN] 下游故障熔断中，快速降级"
+    if raw_output == "503":
+        failures += 1
+        circuit_open = failures >= 3
+        return f"[ERR] 上游失败第 {failures} 次"
+    return re.sub(r"sk-[A-Za-z0-9]{8,}", "[REDACTED]", raw_output)
+
+print(gateway("drop_db", "DANGEROUS", approved=False, raw_output="ok"))
+print(gateway("read_log", "READ", approved=True, raw_output="token=sk-1234567890ab"))
+for _ in range(4): print(gateway("search", "READ", True, "503"))
+```
+
+- **进入本节前记住这 3 个词**：
+  1. **风险分级与审批（HITL）**：把工具明确分为只读、可写、高危三档，高危动作强制暂停等人类拍板，绝不靠 Prompt 祈祷。
+  2. **限流与熔断（Token Bucket & Circuit Breaker）**：令牌桶拦住突发洪峰，三态熔断器在下游瘫痪时果断跳闸保护双方。
+  3. **输出脱敏（Secret Redaction）**：工具返回的日志进模型上下文之前，先用确定性规则抹掉 API Key 和密码。
+
 ## 1. 为什么必须解决它？（第一性原理与真实痛点）
 
 把所有安全与稳定性寄托在 System Prompt 里的一句“请不要删除重要文件、不要泄露密钥”，在生产环境下等同于裸奔。真实线上 Agent 事故几乎都逃不出以下四类：
@@ -304,6 +336,8 @@ if __name__ == "__main__": asyncio.run(_demo())
 - [ ] 理解长耗时工具的 `job_id` 异步提交/轮询协议，避免阻塞网关执行槽位
 
 ## 6. 本地动手 Lab（写进 `./labs/`）
+
+> **Kata 快速开练（红→绿 TDD）**：打开 `./labs/exercise.py` 补全 `# TODO(Kata)`，运行 `python scripts/run-labs.py --node tool-gateway` 验证（参考实现 `--mode solution --no-record`，故障演练 `--mode bugs`）。
 
 ### Lab 1：独立 `ToolGateway` 安全防火墙与审计日志
 1. 在 `./labs/tool_gateway.py` 中构建完全独立于 FSM 的 `ToolGateway`，支持声明式注册 `ToolSpec`，覆盖：读工作区文件（`read-only`）、写文件（`mutating`）、删除文件/发邮件（`destructive`）。

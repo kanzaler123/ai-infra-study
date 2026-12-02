@@ -1,0 +1,396 @@
+{
+  "version": 1,
+  "description": "36 个 GitHub 顶级开源项目四件套深度吸收清单（源码导读 Code Tour / 剥壳复刻 Kata / 受控压测主张 / 设计取舍卡）",
+  "repos": [
+    {
+      "id": "karpathy-micrograd",
+      "repo": "karpathy/micrograd",
+      "url": "https://github.com/karpathy/micrograd",
+      "category": "0→1 手写 LLM",
+      "nodeIds": ["micrograd-autograd"],
+      "codeTour": [
+        "micrograd/engine.py :: Value.__add__ / __mul__ / __pow__ / relu — 前向构造有向无环计算图并注册闭包 _backward",
+        "micrograd/engine.py :: Value.backward() — DFS 拓扑排序逆序遍历，用 += 累积分支梯度防止菱形图覆写",
+        "micrograd/nn.py :: Neuron / Layer / MLP — 50 行搭建多层感知机与 parameters() / zero_grad()"
+      ],
+      "nanoCloneKata": "00b-llm-from-scratch/micrograd-autograd/labs/exercise.py",
+      "benchmarkClaim": "与数值中心差分 (f(x+h)-f(x-h))/2h 逐参数误差 < 1e-6，验证复合运算梯度 100% 精确",
+      "tradeoffCard": "标量级 Python 对象极致易懂但慢百万倍；生产框架（PyTorch ATen）把节点粒度升级为连续 C++/CUDA 张量算子，本质拓扑求导逻辑完全相同。"
+    },
+    {
+      "id": "karpathy-nanogpt-nanochat",
+      "repo": "karpathy/nanoGPT & karpathy/nanochat",
+      "url": "https://github.com/karpathy/nanochat",
+      "category": "0→1 手写 LLM",
+      "nodeIds": ["modern-transformer", "mini-llm-train-gen"],
+      "codeTour": [
+        "model.py :: CausalSelfAttention / Block / GPT — ~300 行极简可训练 Transformer 完整结构",
+        "nanochat/tokenizer.py & gpt.py — 自定义 BPE、RMSNorm + RoPE + QK-Norm 现代架构",
+        "train.py — Cosine LR + Warmup、梯度累积、GradScaler/BF16 与权重衰减分组"
+      ],
+      "nanoCloneKata": "00b-llm-from-scratch/mini-llm-train-gen/labs/exercise.py",
+      "benchmarkClaim": "单卡/CPU 微型语料 100 步内交叉熵显著下降并稳定生成连贯续写，验证 Temperature/Top-k/Top-p 采样分布",
+      "tradeoffCard": "追求可读性与端到端最小闭环（百美元级 8×H100 跑全流程），刻意不引入 Megatron 级复杂并行抽象。"
+    },
+    {
+      "id": "rasbt-llms-from-scratch",
+      "repo": "rasbt/LLMs-from-scratch",
+      "url": "https://github.com/rasbt/LLMs-from-scratch",
+      "category": "0→1 手写 LLM",
+      "nodeIds": ["bpe-tokenizer", "self-attention-rope", "modern-transformer"],
+      "codeTour": [
+        "ch02/01_main-chapter-code — BPE 切分、滑动窗口样本构造与位置嵌入",
+        "ch03/01_main-chapter-code — 从单头简化注意力 → 因果掩码 → 多头注意力的 4 步递进",
+        "ch04~ch05 — 完整 GPT 组装、交叉熵困惑度评估与预训练权重加载对齐"
+      ],
+      "nanoCloneKata": "00b-llm-from-scratch/self-attention-rope/labs/exercise.py",
+      "benchmarkClaim": "Causal Mask 消融验证修改未来 Token 时历史位置输出严格不变（最大绝对误差 = 0）",
+      "tradeoffCard": "以最平缓的教学阶梯牺牲极致吞吐；是零基础进入 CS336 与 vLLM/Megatron 源码前最好的桥梁。"
+    },
+    {
+      "id": "stanford-cs336",
+      "repo": "stanford-cs336/assignment1-basics ~ assignment5-alignment",
+      "url": "https://github.com/stanford-cs336",
+      "category": "顶级公开课作业",
+      "nodeIds": ["bpe-tokenizer", "modern-transformer", "flash-attention", "data-pipeline-stability", "agentic-rl-infra"],
+      "codeTour": [
+        "assignment1-basics :: BPE 训练优化、RMSNorm/SwiGLU/RoPE/AdamW 从零手写与 pytest 契约",
+        "assignment2-systems :: PyTorch Profiler、Triton FlashAttention-2 前反向与分布式 DDP 分桶梯度",
+        "assignment3-scaling & assignment5-alignment :: Scaling Laws 算力预算拟合与 GRPO 对齐闭环"
+      ],
+      "nanoCloneKata": "00b-llm-from-scratch/bpe-tokenizer/labs/exercise.py",
+      "benchmarkClaim": "手写 BPE 严格按 merge rank 编解码 100% 无损还原 UTF-8 文本；FlashAttention 分块输出与标准注意力误差 < 1e-5",
+      "tradeoffCard": "强迫所有核心组件零黑盒手写并用严苛单测验收，是 AI Infra 从“调用侠”蜕变为“系统工程师”的黄金标准。"
+    },
+    {
+      "id": "missing-semester",
+      "repo": "missing-semester/missing-semester & astral-sh/uv",
+      "url": "https://github.com/missing-semester/missing-semester",
+      "category": "0→1 工程工具",
+      "nodeIds": ["shell-git-uv", "testing-debugging"],
+      "codeTour": [
+        "Shell 管道/重定向/退出码/环境变量查找顺序 ($PATH)",
+        "Git 对象模型（Commit DAG、分支指针、rebase vs merge）",
+        "uv lockfile 确定性解析与隔离虚拟环境管理"
+      ],
+      "nanoCloneKata": "00a-zero-foundations/shell-git-uv/labs/exercise.py",
+      "benchmarkClaim": "验证 $PATH 遮蔽解析、SemVer lockfile 漂移检测与 Git Commit DAG 祖先查找 100% 准确",
+      "tradeoffCard": "工程工具链投入仅需数天，却能消灭后续 90% 的环境配置、路径冲突与不可复现排查损耗。"
+    },
+    {
+      "id": "pytorch-torch-compile",
+      "repo": "pytorch/pytorch (TorchDynamo & TorchInductor)",
+      "url": "https://github.com/pytorch/pytorch",
+      "category": "编译器与框架底层",
+      "nodeIds": ["pytorch-internals", "pytorch-profiler", "torch-compile-stack"],
+      "codeTour": [
+        "torch/_dynamo/eval_frame.py — PEP 523 CPython 帧拦截器与 Guard 守卫生成",
+        "torch/_functorch/aot_autograd.py — 联合前反向图捕获与 Min-Cut 激活重计算切分",
+        "torch/_inductor/scheduler.py & codegen/triton.py — Loop-level IR 算子融合与 Triton 代码生成"
+      ],
+      "nanoCloneKata": "00-foundations/torch-compile-stack/labs/exercise.py",
+      "benchmarkClaim": "消除 Graph Break 后连续逐元素算子融合将 HBM 读写次数降低 2–4×，端到端吞吐提升 1.3–2×",
+      "tradeoffCard": "动态控制流/非纯 Python 副作用会触发 Graph Break 退化回 Eager；首次编译耗时高，需在长驻推理或重复训练步摊销。"
+    },
+    {
+      "id": "srush-triton-puzzles",
+      "repo": "srush/triton-puzzles & triton-lang/triton",
+      "url": "https://github.com/srush/triton-puzzles",
+      "category": "GPU 算子编程",
+      "nodeIds": ["triton-kernels", "flash-attention"],
+      "codeTour": [
+        "puzzles.py :: 1D/2D Block 指针偏移计算与越界 Mask 保护",
+        "fused_softmax / outer_vector_add — 片上 SRAM 归约替代多次 HBM 往返",
+        "triton/compiler/ — TTIR → TTGIR (Layout/Swizzle) → LLVM PTX 自动调度流水线"
+      ],
+      "nanoCloneKata": "03-ai-infra-basics/triton-kernels/labs/exercise.py",
+      "benchmarkClaim": "融合 Softmax/RMSNorm 相比 PyTorch 多遍拆散写法减少 ~3× HBM 流量并逼近硬件显存带宽上限",
+      "tradeoffCard": "比裸 CUDA 开发效率高 5–10×；但在极端 Hopper TMA/WGMMA Warp Specialization 细节上控制力仍略逊于 CUTLASS/CuTe。"
+    },
+    {
+      "id": "siboehm-sgemm-cutlass",
+      "repo": "siboehm/SGEMM_CUDA & NVIDIA/cutlass",
+      "url": "https://github.com/NVIDIA/cutlass",
+      "category": "GPU 算子编程",
+      "nodeIds": ["cuda-gemm-opt", "blackwell-cute-fp4"],
+      "codeTour": [
+        "SGEMM_CUDA :: Kernel 1(Naive) → Kernel 3(SMEM Tiling) → Kernel 5(2D Blocktiling) → Kernel 10(Warptiling)",
+        "include/cute/layout.hpp — CuTe (Shape, Stride) 层次化布局代数与无 Bank Conflict Swizzle",
+        "examples/70_blackwell_gemm — Hopper TMA/WGMMA 到 Blackwell tcgen05/UMMA + MXFP4 模板"
+      ],
+      "nanoCloneKata": "04-ai-infra-advanced/cuda-gemm-opt/labs/exercise.py",
+      "benchmarkClaim": "SMEM 填充 +1 列彻底消除 32-Bank Conflict（冲突数 32→1），分块复用把 HBM 读取降为 1/B",
+      "tradeoffCard": "CUTLASS/CuTe 可逼近硬件 95%+ 峰值算力，代价是极高的 C++ 模板心智负担与编译耗时。"
+    },
+    {
+      "id": "liger-kernel-torchao",
+      "repo": "linkedin/Liger-Kernel & pytorch/ao",
+      "url": "https://github.com/linkedin/Liger-Kernel",
+      "category": "GPU 算子与量化",
+      "nodeIds": ["blackwell-cute-fp4", "quant-spec-decode", "agentic-rl-infra"],
+      "codeTour": [
+        "src/liger_kernel/ops/fused_linear_cross_entropy.py — 分块直接算 Logits+CE，绝不物化 [B,S,152K] 巨型张量",
+        "src/liger_kernel/ops/rms_norm.py & swiglu.py — 反向融合 Triton 训练算子",
+        "torchao/quantization/ — 原生 INT4/FP8/MXFP4 量化与 torch.compile 无缝融合"
+      ],
+      "nanoCloneKata": "04-ai-infra-advanced/blackwell-cute-fp4/labs/exercise.py",
+      "benchmarkClaim": "Fused Linear Cross-Entropy 在 152K 大词表下砍掉 60%–80% 训练显存峰值，且与标准 CE 数值误差 < 1e-4",
+      "tradeoffCard": "专攻训练期大词表与规范化瓶颈；不替代推理引擎的 PagedAttention/RadixAttention 调度栈。"
+    },
+    {
+      "id": "dao-flash-attention",
+      "repo": "Dao-AILab/flash-attention",
+      "url": "https://github.com/Dao-AILab/flash-attention",
+      "category": "GPU 算子编程",
+      "nodeIds": ["flash-attention"],
+      "codeTour": [
+        "csrc/flash_attn/src/flash_fwd_kernel.h — FA-2 外层 Q 内层 KV 分块 + Online Softmax 缩放累加",
+        "hopper/flash_fwd_hdim*_sm90.cu — FA-3 Producer-Consumer Warp Specialization + TMA/WGMMA 异步流水",
+        "hopper/ — 块级 FP8 与 Hadamard 不相干变换抑制离群值误差"
+      ],
+      "nanoCloneKata": "04-ai-infra-advanced/flash-attention/labs/exercise.py",
+      "benchmarkClaim": "任意非整除长度下与朴素 Attention 严格数值等价（atol=1e-5），同时峰值中间打分缓冲锁定在 O(B_m × B_n) 而非 O(N²)",
+      "tradeoffCard": "反向传播重算 S/P 矩阵用少量 FLOPs 换取 O(N²)→O(N) 显存暴降，使 128K+ 长上下文训练成为可能。"
+    },
+    {
+      "id": "nano-vllm-mini-sglang",
+      "repo": "GeeeekExplorer/nano-vllm & sgl-project/mini-sglang",
+      "url": "https://github.com/GeeeekExplorer/nano-vllm",
+      "category": "教学级推理引擎",
+      "nodeIds": ["paged-attention", "continuous-batching", "agentic-prefix-kv"],
+      "codeTour": [
+        "nanovllm/engine/block_manager.py — ~150 行 xxhash 链式前缀哈希 + 惰性淘汰 BlockPool",
+        "nanovllm/layers/attention.py :: store_kvcache_kernel — 25 行 Triton 1D slot_mapping 合并写入",
+        "mini-sglang :: RadixCache + 1-Step Overlap Scheduling + Chunked Prefill 清晰实现"
+      ],
+      "nanoCloneKata": "03-ai-infra-basics/paged-attention/labs/exercise.py",
+      "benchmarkClaim": "分页 KV 相比连续预分配将显存利用率从 ~40% 提升至 96%+，并发翻 2–4×",
+      "tradeoffCard": "千行教学版砍掉了多模态、异构层池化与分布式容错，是读生产级 vLLM/SGLang 前效率最高的“X 光片”。"
+    },
+    {
+      "id": "vllm-sglang-flashinfer",
+      "repo": "vllm-project/vllm · sgl-project/sglang · flashinfer-ai/flashinfer",
+      "url": "https://github.com/vllm-project/vllm",
+      "category": "工业级推理引擎",
+      "nodeIds": ["vllm-sglang-lab", "chunked-pd-serving", "agentic-prefix-kv"],
+      "codeTour": [
+        "vllm/v1/engine/async_llm.py ⇄ core.py — FastAPI 前端与 GPU EngineCore 经 ZMQ IPC 跨进程拆墙",
+        "vllm/v1/core/kv_cache_manager.py — O(1) 双向链表 LRU + 异构 KVCacheGroup 统一池化",
+        "flashinfer :: BSR 统一块稀疏布局 + plan()/run() 负载均衡与 Cascade Attention 共享前缀加速"
+      ],
+      "nanoCloneKata": "03-ai-infra-basics/continuous-batching/labs/exercise.py",
+      "benchmarkClaim": "迭代级连续批处理 + Chunked Prefill 将混合长短负载下的 P99 TPOT 尖峰压平 3–8×",
+      "tradeoffCard": "vLLM 生态最广、Piecewise CUDA Graph 通用性强；SGLang 在复杂多轮 Agent 前缀树与结构化解码上调度开销极低。"
+    },
+    {
+      "id": "llamacpp-ktransformers",
+      "repo": "ggml-org/llama.cpp & kvcache-ai/ktransformers",
+      "url": "https://github.com/ggml-org/llama.cpp",
+      "category": "端侧与异构卸载",
+      "nodeIds": ["edge-llamacpp-gguf"],
+      "codeTour": [
+        "ggml/src/ggml-quants.c — Q4_K_M / Q8_0 超级块（256 元素 + 嵌套 Scale）量化布局与 SIMD 点积",
+        "src/llama-kv-cache.cpp & llama-context.cpp — 零 Python 依赖纯 C++ 推理上下文与内存映射 mmap",
+        "ktransformers :: CPU AMX/AVX-512 算稀疏冷专家 + GPU 算共享层与热点专家的异构拆分"
+      ],
+      "nanoCloneKata": "03-ai-infra-basics/edge-llamacpp-gguf/labs/exercise.py",
+      "benchmarkClaim": "Q4_K_M 相对 FP16 体积压缩 ~3.5× 且精度损失极小；混合卸载在单张消费级 24GB 显卡可跑动百亿/千亿 MoE",
+      "tradeoffCard": "牺牲高并发批吞吐，换取消费级单机/Mac 统一内存/无 GPU 环境的极简零依赖本地部署。"
+    },
+    {
+      "id": "dynamo-llmd-trtllm",
+      "repo": "ai-dynamo/dynamo · llm-d/llm-d · NVIDIA/TensorRT-LLM",
+      "url": "https://github.com/ai-dynamo/dynamo",
+      "category": "数据中心推理控制面",
+      "nodeIds": ["cluster-routing-epd", "chunked-pd-serving"],
+      "codeTour": [
+        "dynamo :: KV-Aware Smart Router + NIXL 异构零拷贝 KV 传输 + 动态 P/D 配比 Planner",
+        "llm-d :: K8s Gateway API Inference Extension + Prefix-Cache-Aware 一致性哈希路由 + 分层 KV 卸载",
+        "TensorRT-LLM :: C++ 融合引擎、In-Flight Batching 与 Blackwell FP4/FP8 原生内核"
+      ],
+      "nanoCloneKata": "04-ai-infra-advanced/cluster-routing-epd/labs/exercise.py",
+      "benchmarkClaim": "Prefix-Aware 路由相对随机/轮询路由在多轮 Agent 集群负载下将全局 KV 命中率从 ~15% 抬至 75%+，TTFT 砍半",
+      "tradeoffCard": "引入全局 KV 目录同步与路由热点风险，需配合 Bounded-Load（负载上限溢出转移）防单节点被打爆。"
+    },
+    {
+      "id": "mooncake-lmcache-continuum",
+      "repo": "kvcache-ai/Mooncake · LMCache/LMCache · Hanchenli/vllm-continuum",
+      "url": "https://github.com/kvcache-ai/Mooncake",
+      "category": "分布式 KV 池化",
+      "nodeIds": ["agentic-prefix-kv", "capstone-build"],
+      "codeTour": [
+        "Mooncake Transfer Engine — GPUDirect RDMA 跨节点 KV 直传与以 KVCache 为中心的 Conductor 调度",
+        "LMCache — GPU → Host DRAM → NVMe 三级异步 KV 卸载连接器（无缝挂载 vLLM）",
+        "vllm-continuum — 针对多轮工具停顿的 Program-Level 调度与 KV Cache TTL 保活窗口"
+      ],
+      "nanoCloneKata": "05-capstone-and-internship/agentic-prefix-kv/labs/exercise.py",
+      "benchmarkClaim": "在 1–8s 工具调用空窗期启用 KV TTL 保活，相比立即驱逐重算大幅降低端到端 Job Completion Time",
+      "tradeoffCard": "TTL 设太短导致频繁重算 Prefill，设太长占死显存引发新请求排队——需根据工具延迟分布与重算代价动态定价。"
+    },
+    {
+      "id": "xgrammar-outlines",
+      "repo": "mlc-ai/xgrammar & dottxt-ai/outlines",
+      "url": "https://github.com/mlc-ai/xgrammar",
+      "category": "受限结构化解码",
+      "nodeIds": ["constrained-decoding", "structured-tool-call"],
+      "codeTour": [
+        "cpp/grammar_matcher.cc — 词表预分类为 Context-Independent（离线缓存）与 Context-Dependent（运行时校验）",
+        "cpp/persistent_stack.h — 可回溯持久栈支持 CFG 嵌套 JSON 语法与零拷贝分支",
+        "CPU 异步预计算下一位 Bitmask，与 GPU 当前 Decode Step 完全重叠掩盖开销"
+      ],
+      "nanoCloneKata": "05-capstone-and-internship/constrained-decoding/labs/exercise.py",
+      "benchmarkClaim": "实现 100% 合法 JSON Schema 输出且零重试，结合 Jump-Forward 快进跳过确定性模板 Token 进一步加速",
+      "tradeoffCard": "仅约束词法/语法结构合法性，不能保证字段语义正确；极复杂正则表达式仍会增加初次编译时间。"
+    },
+    {
+      "id": "torchtitan-megatron-deepspeed",
+      "repo": "pytorch/torchtitan · NVIDIA/Megatron-LM · microsoft/DeepSpeed",
+      "url": "https://github.com/pytorch/torchtitan",
+      "category": "分布式训练底座",
+      "nodeIds": ["train-memory-zero", "nccl-3d-parallel", "cluster-net-fault-k8s"],
+      "codeTour": [
+        "torchtitan/parallelisms/parallelize_llama.py — 用 PyTorch 原生 DTensor + DeviceMesh 极简组合 FSDP2/TP/CP/PP",
+        "Megatron-LM :: ColumnParallelLinear / RowParallelLinear 与 1F1B / Interleaved PP 调度器",
+        "DeepSpeed :: ZeRO-1/2/3 分片通信与异步梯度桶重叠"
+      ],
+      "nanoCloneKata": "04-ai-infra-advanced/nccl-3d-parallel/labs/exercise.py",
+      "benchmarkClaim": "手写 Column/Row TP MLP 前反向梯度与单卡基准误差 < 1e-5；Ring-AllReduce 总流量严格等于 2(N-1)/N × M",
+      "tradeoffCard": "TorchTitan 代码极干净易二次开发；Megatron-LM 在超大规模 MoE/自定义 CUDA 融合优化上积累最深。"
+    },
+    {
+      "id": "deepseek-open-infra",
+      "repo": "deepseek-ai/DeepEP · DeepGEMM · FlashMLA · DualPipe",
+      "url": "https://github.com/deepseek-ai/open-infra-index",
+      "category": "MoE 与超大规模前沿",
+      "nodeIds": ["moe-cp-scaling", "cuda-gemm-opt", "nsys-ncu-cluster"],
+      "codeTour": [
+        "DeepEP :: intranode/internode Normal Kernels（RDMA→NVLink 接力 + SM 隔离）与 internode_ll IBGDA 零 CPU 解码通信",
+        "DeepGEMM :: ~300 行 JIT FP8 Grouped GEMM + 每 4 次 WGMMA 周期性 FP32 高精度提升",
+        "FlashMLA & DualPipe :: 576 维潜向量矩阵吸收 + 双向对称流水线将跨机 All-to-All 近乎 100% 隐藏"
+      ],
+      "nanoCloneKata": "04-ai-infra-advanced/moe-cp-scaling/labs/exercise.py",
+      "benchmarkClaim": "ZigZag 切片将 Causal Ring Attention 7× 负载倾斜压至 1.0×；Aux-Free 偏置将热点专家过载比平滑收敛回 ~1.0×",
+      "tradeoffCard": "DualPipe 用 2× 权重显存换取零气泡和通信隐藏，在 FP8 + 大 EP 摊薄权重的前提下极划算，但对 Dense 小集群不适用。"
+    },
+    {
+      "id": "datatrove-scaling",
+      "repo": "huggingface/datatrove & NVIDIA/NeMo-Curator",
+      "url": "https://github.com/huggingface/datatrove",
+      "category": "数据工程与预训练",
+      "nodeIds": ["data-pipeline-stability"],
+      "codeTour": [
+        "datatrove/pipeline/dedup/minhash.py — 万亿 Token 级 MinHash LSH 近似去重流水线",
+        "Sequence Packing + Document-ID Attention Mask — 消除短样本 Padding 浪费且防跨文档注意力泄漏",
+        "Streaming Shards + 多进程 Prefetch — 防止分布式训练 GPU 陷入数据 I/O 饥饿"
+      ],
+      "nanoCloneKata": "04-ai-infra-advanced/data-pipeline-stability/labs/exercise.py",
+      "benchmarkClaim": "Sequence Packing 将有效计算 Token 利用率从 ~45% 抬至 98%+，同时确保文档 A 与文档 B 间注意力权重恒为 0",
+      "tradeoffCard": "Packing 必须严格重置跨文档 RoPE position_ids 并构造块对角因果掩码，否则会严重污染长程语义。"
+    },
+    {
+      "id": "verl-areal-slime-skyrl",
+      "repo": "volcengine/verl · inclusionAI/AReaL · THUDM/slime · NovaSky-AI/SkyRL · meta-pytorch/torchforge",
+      "url": "https://github.com/volcengine/verl",
+      "category": "Agentic RL 基础设施",
+      "nodeIds": ["agentic-rl-infra"],
+      "codeTour": [
+        "verl :: ray_trainer.py (Single-Controller) + fsdp_vllm.py (3D-HybridEngine micro-DP 就地权重重切分)",
+        "AReaL :: 生成池/训练池全异步解耦 + 可中断生成热更 + Staleness 裁剪根治长尾气泡",
+        "slime (SGLang+Megatron) / SkyRL (多轮 Coding Agent 沙箱栈) / TorchForge (Monarch+TorchTitan+TorchStore)"
+      ],
+      "nanoCloneKata": "05-capstone-and-internship/agentic-rl-infra/labs/exercise.py",
+      "benchmarkClaim": "多轮轨迹严格验证所有 Prompt 与 Observation Token 的 shift_mask 恒为 0，杜绝 Reward Hacking 与 KL 爆炸",
+      "tradeoffCard": "Colocated（verl）显存复用高、严格 On-Policy；Disaggregated 异步（AReaL/SkyRL）在长尾多轮 Coding 任务上吞吐高 2–3× 但需控陈旧度。"
+    },
+    {
+      "id": "learn-claude-code-mini-swe",
+      "repo": "shareAI-lab/learn-claude-code & SWE-agent/mini-swe-agent",
+      "url": "https://github.com/shareAI-lab/learn-claude-code",
+      "category": "Agent Harness 极简标杆",
+      "nodeIds": ["agent-loop-fsm", "context-compiler", "minimal-harness"],
+      "codeTour": [
+        "learn-claude-code :: 渐进手写显式 ReAct 循环、工具派发、大输出外置句柄与上下文编译",
+        "mini-swe-agent :: ~100 行纯 Python + Bash 沙箱循环，证明克制 Harness + 强环境反馈胜过臃肿框架",
+        "SWE-agent :: Agent-Computer Interface (ACI) 文件窗口浏览与语法校验编辑原语"
+      ],
+      "nanoCloneKata": "01-agent-infra-basics/minimal-harness/labs/exercise.py",
+      "benchmarkClaim": "在 200 行内跑通显式 FSM + 死循环熔断 + 预算编译 + 工具网关 + 事件回调端到端闭环",
+      "tradeoffCard": "薄 Harness 极易调试且最大化跟随底层模型进化红利，但生产多租户仍需外挂持久化、鉴权网关与可观测栈。"
+    },
+    {
+      "id": "smolagents-openai-adk",
+      "repo": "huggingface/smolagents · openai/openai-agents-python · google/adk-python · pydantic/pydantic-ai",
+      "url": "https://github.com/huggingface/smolagents",
+      "category": "现代 Agent 范式与框架",
+      "nodeIds": ["codeact-agent-paradigm", "structured-tool-call", "a2a-interop-protocol"],
+      "codeTour": [
+        "smolagents/local_python_executor.py — 基于 AST 白名单的安全 Python 解释器实现 CodeAct 代码行动",
+        "openai-agents-python :: 极简 Agent + Handoff 移交原语 + Guardrails 输入输出护栏",
+        "google/adk-python & pydantic-ai :: 原生 MCP/A2A 集成、内置 Eval 与强类型依赖注入"
+      ],
+      "nanoCloneKata": "01-agent-infra-basics/codeact-agent-paradigm/labs/exercise.py",
+      "benchmarkClaim": "复杂多步聚合任务中 CodeAct 相比逐轮 JSON Tool Calling 减少 50%+ LLM 往返轮次，且 AST 沙箱拦截全部危险内置/导入",
+      "tradeoffCard": "CodeAct 表达力强、省轮次，但必须配严格 AST 白名单或 MicroVM 沙箱，绝不可裸跑 exec()。"
+    },
+    {
+      "id": "mcp-and-a2a",
+      "repo": "modelcontextprotocol/python-sdk · modelcontextprotocol/servers · a2aproject/A2A",
+      "url": "https://github.com/a2aproject/A2A",
+      "category": "Agent 开放互联协议",
+      "nodeIds": ["mcp-protocol", "a2a-interop-protocol", "tool-gateway"],
+      "codeTour": [
+        "mcp-python-sdk :: client/stdio 最小环境变量白名单、streamable_http 单端点 POST/SSE 与 BaseSession ID 多路复用",
+        "mcp/servers/filesystem :: validatePath + realpath() 穿透符号链接防根目录越狱",
+        "a2aproject/A2A :: /.well-known/agent.json Agent Card 发现、tasks/sendSubscribe 异步任务状态机与 Artifact 交换"
+      ],
+      "nanoCloneKata": "02-agent-infra-advanced/a2a-interop-protocol/labs/exercise.py",
+      "benchmarkClaim": "完整跑通 Agent Card 能力匹配 + 合法 Task 状态迁移（submitted→working→completed/input-required）+ 幂等重放",
+      "tradeoffCard": "MCP 管纵向“智能体连工具/数据”，A2A 管横向“跨团队智能体协作”（隐藏各自内部记忆与 Prompt），二者互补而非竞争。"
+    },
+    {
+      "id": "langgraph-temporal",
+      "repo": "langchain-ai/langgraph & temporalio/sdk-python",
+      "url": "https://github.com/temporalio/sdk-python",
+      "category": "持久化编排引擎",
+      "nodeIds": ["durable-execution", "multi-agent-orch", "trajectory-replay"],
+      "codeTour": [
+        "langgraph/checkpoint/sqlite — Checkpointer 步级快照表结构、Interrupt 审批挂起与 Time-Travel 分叉",
+        "temporalio/worker/_workflow_instance.py — 确定性事件循环回放与 2s 死锁沙箱拦截",
+        "Activity 幂等键设计 — 进程强杀重启后已完成外部副作用步骤严格零重复调用"
+      ],
+      "nanoCloneKata": "02-agent-infra-advanced/durable-execution/labs/exercise.py",
+      "benchmarkClaim": "在第 2 步后注入进程强杀故障，重启恢复继续跑到终态时已执行步骤调用计数严格等于 1（零重复扣费）",
+      "tradeoffCard": "WAL/事件溯源要求 Workflow 编排逻辑确定性（非确定性 IO 全部下沉为 Activity），换取金融级长任务可靠性。"
+    },
+    {
+      "id": "firecracker-e2b-browseruse",
+      "repo": "firecracker-microvm/firecracker · e2b-dev/e2b · OpenHands/OpenHands · browser-use/browser-use",
+      "url": "https://github.com/browser-use/browser-use",
+      "category": "安全沙箱与浏览器基建",
+      "nodeIds": ["container-sandbox", "microvm-warmpool", "browser-computer-use"],
+      "codeTour": [
+        "firecracker :: KVM 硬件隔离 + 极简 virtio 设备树实现 ~100ms 冷启动与内存快照恢复",
+        "e2b / OpenSandbox :: 暖池预热调度、凭据零落盘代理与多租户 egress 断网控制",
+        "browser-use :: DOM/Accessibility Tree 交互元素编号压缩、元素定位与有状态会话复用"
+      ],
+      "nanoCloneKata": "02-agent-infra-advanced/browser-computer-use/labs/exercise.py",
+      "benchmarkClaim": "DOM 语义剪枝将原始网页 Token 体积压缩 80%–95% 且保留 100% 可点击交互节点；暖池将 P95 申请延迟降至毫秒级",
+      "tradeoffCard": "浏览器沙箱内存开销远高于纯 Bash 容器，需按会话 TTL 回收 + 凭据域名白名单防跨站泄露。"
+    },
+    {
+      "id": "langfuse-inspect-promptfoo",
+      "repo": "langfuse/langfuse · Arize-ai/phoenix · UKGovernmentBEIS/inspect_ai · sierra-research/tau-bench · promptfoo/promptfoo",
+      "url": "https://github.com/UKGovernmentBEIS/inspect_ai",
+      "category": "观测、评测与安全红队",
+      "nodeIds": ["otel-tracing", "eval-harness-ci", "agent-security-redteam", "agent-prod-flywheel"],
+      "codeTour": [
+        "OTel GenAI Semantic Conventions — gen_ai.usage.input_tokens / cache_read_tokens 树状 Span 归因",
+        "inspect_ai & tau-bench — 沙箱终态单测评测、pass@k vs pass^k 一致性度量与 CI 退化阻断",
+        "promptfoo & CaMeL 思想 — 自动化间接提示注入/工具投毒红队扫描 + 控制面与数据面能力隔离"
+      ],
+      "nanoCloneKata": "02-agent-infra-advanced/agent-security-redteam/labs/exercise.py",
+      "benchmarkClaim": "红队测试集 100% 拦住隐藏指令注入、Tool Poisoning 哈希漂移与外发凭据泄露，同时保证正常业务零误杀",
+      "tradeoffCard": "仅靠 LLM-as-a-Judge 既昂贵又易受注入欺骗；生产必用“确定性规则/沙箱单测 + 能力令牌硬边界 + 抽样评测”组合。"
+    }
+  ]
+}

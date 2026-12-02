@@ -2,7 +2,17 @@
 
 from __future__ import annotations
 
-from starter import RequestSpec, run_continuous_batching, run_static_batching
+import importlib
+import os
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+TARGET = os.environ.get("LAB_TARGET", "solution")
+mod = importlib.import_module(TARGET)
+RequestSpec = mod.RequestSpec
+run_continuous_batching = mod.run_continuous_batching
+run_static_batching = mod.run_static_batching
 
 
 def main() -> None:
@@ -14,6 +24,7 @@ def main() -> None:
         RequestSpec("short-3", 3, 4, 2),
         RequestSpec("long-2", 4, 24, 18),
     ]
+    print(f"Target: {TARGET}")
     s = run_static_batching(reqs, max_batch=3)
     c = run_continuous_batching(reqs, max_batch=3)
     cp = run_continuous_batching(reqs, max_batch=3, chunk_budget=8)

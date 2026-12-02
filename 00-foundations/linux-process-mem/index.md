@@ -7,7 +7,7 @@ stageEn: Systems & Async
 stageOrder: 1
 order: 2
 prereqs: []
-crossPrereqs: []
+crossPrereqs: [cpu-gpu-mental]
 status: todo
 deliverable: 用 strace/vmstat/nvidia-smi 定位进程信号、内存增长与 OOM 行为并写出诊断记录
 ---
@@ -15,6 +15,42 @@ deliverable: 用 strace/vmstat/nvidia-smi 定位进程信号、内存增长与 O
 # Linux 进程与虚拟内存
 
 > **章节定位**：无论是后续构建不可信代码执行沙箱，还是排查大模型训练/推理中的“显存明明还剩一半，进程却以退出码 `137` 暴毙”以及慢节点 IO 抖动，底层全部落在 Linux 进程模型、信号机制、虚拟内存页表与 `mmap` 零拷贝上。
+
+## 0. 5 分钟零基础直觉（生活类比 + 极简可跑玩具）
+
+把操作系统想象成一栋超高层写字楼的**物业经理**，每个运行中的程序（进程）都是一家租户：
+
+- **虚拟内存（画大饼合同 `VSZ`）vs 物理内存（真占到的工位 `RSS`）**：你跟物业签了一张“我要 100 间办公室”的意向单，物业根本不会立刻腾空 100 间房——而是等你员工**第一脚踩进去坐下**那一刻（按需分页），才临时给你批一间真工位。
+- **写时复制（CoW / 共享白板）**：一家公司复制出 8 个分部（`fork`），一开始大家都共用同一块参考白板不占额外空间；但只要谁往白板上**写了一笔**，物业立刻把整块白板复印一份给他私用。
+- **OOM Killer（物业断电清场，退出码 `137`）**：如果整栋楼工位全满了，物业会给每家公司按“占了多少真工位”打分，直接对分最高的那家拉闸强杀（`SIGKILL`，退出码 `128 + 9 = 137`）。
+
+运行下面 16 行玩具代码，10 秒看懂“签合同（虚拟页）”与“真占工位（缺页分配）”的区别：
+
+```python
+PAGE_SIZE = 4096
+page_table: dict[int, int] = {}  # 虚拟页号 -> 物理页帧号
+next_frame = 0
+
+def read_or_write(virtual_addr: int) -> str:
+    global next_frame
+    vpn, offset = divmod(virtual_addr, PAGE_SIZE)
+    fault = vpn not in page_table
+    if fault:  # 首次触碰：按需分配真实物理页（Minor Page Fault）
+        page_table[vpn] = next_frame
+        next_frame += 1
+    phys_addr = page_table[vpn] * PAGE_SIZE + offset
+    return f"VA={virtual_addr:#x} -> PA={phys_addr:#x} ({'缺页新分配' if fault else '命中已有页'})"
+
+# 假装向系统预约了 100 MB（VSZ=100MB），但真正只摸了 2 个地址 -> RSS 只有 8 KB！
+print(read_or_write(0x1004))  # 第 1 次摸第 1 页：触发缺页
+print(read_or_write(0x1080))  # 同页内偏移：直接命中，不新占内存
+print(f"真实占用物理内存 RSS = {len(page_table) * 4} KB")
+```
+
+**进入本节前记住这 3 个词**：
+1. **页表与缺页（按需分页）**：程序拿到的地址全是“虚拟门牌号”，真正读写时才由 CPU/内核翻译并分配 `4 KB` 真实物理页。
+2. **`VSZ` / `RSS` / `PSS`**：`VSZ` 是预约额度，`RSS` 是当前占的真内存（重复算共享页），`PSS` 才是多进程平摊后的真实账单。
+3. **退出码 `137`（`SIGKILL`）**：GPU 显存没满进程却暴毙，十有八九是宿主机内存超限被 OOM Killer 强杀。
 
 ## 1. 为什么必须解决它？（第一性原理与真实痛点）
 
@@ -298,6 +334,8 @@ if __name__ == "__main__":
 - [ ] 熟练使用 `vmstat`、`iostat`、`strace`、`lsof`、`ss` 与 `nvidia-smi dmon` 组合排障
 
 ## 6. 单卡 / 本地动手 Lab（写进 ./labs/）
+
+> **快速上手 TDD Kata（纯 CPU 跨平台可跑，无需 root/Linux）**：打开 [`./labs/exercise.py`](./labs/exercise.py) 动手实现 `PageTableMMU` 虚拟页表/CoW 翻译器与 `diagnose_oom_candidates` OOM 选杀诊断器，运行 `python scripts/run-labs.py --node linux-process-mem` 验证通关；运行 `--mode bugs` 可复现多进程 RSS 误叠加与 `fork` CoW 爆炸陷阱（详见 [`./labs/README.md`](./labs/README.md)）。
 
 ### Lab 1：受控内存增长、CoW 放大与 OOM Killer 现场取证
 - **目标文件**：`./labs/oom_observe.py` 与 `./labs/oom_report.md`

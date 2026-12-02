@@ -16,6 +16,33 @@ deliverable: 摸清本机 GPU 的 SM/Warp/Tensor Core/HBM 规格，用微基准�
 
 > **定位**：所有算子优化、显存管理与推理调度，本质上都是在与 GPU 的物理计算单元和分级存储系统博弈。掌握 SM、Warp、Tensor Core 与 HBM/SRAM 之间 10 倍以上的速度鸿沟，是进入 AI Infra 的第一把钥匙。
 
+## 0. 5 分钟零基础直觉（生活类比 + 极简可跑玩具）
+
+- **一句话人话本质**：GPU 就像一座把几万名“算术快手”塞进同一栋楼的超级工厂，真正的瓶颈几乎从来不是他们算得慢，而是从大楼外面的仓库（显存）往工位（片上缓存）搬原料太慢。
+- **生活类比**：把 CPU 想象成 **4 位全能米其林主厨**（菜刀、调料全在手边，单道复杂菜极快）；把 GPU 想象成 **10,000 名流水线切菜工**，每 **32 人绑成一排齐步走（Warp）**。如果切菜工每次切完一片菜都要跑到 500 米外的大仓库（HBM）再拿下一片，99% 时间都花在跑步上；聪明的办法是：一排 32 人**顺手一次抱回整筐连续摆放的菜（合并访存）**，放在桌边小篮子（SRAM）里切完再换下一筐，并且让好几批工人轮流上场，谁在等搬菜就立刻换下一批干活（延迟隐藏）。
+- **15 行零依赖可跑玩具**（感受“整筐连续拿”vs“满仓库乱跑”的搬运次数悬殊）：
+
+```python
+# 模拟 1 个 Warp (32 名线程) 各自读取 1 个 4 字节数字，仓库每次最少整箱搬 128 字节
+def count_128b_trips(byte_addrs):
+    return len({addr // 128 for addr in byte_addrs})
+
+coalesced = [tid * 4 for tid in range(32)]         # 32 人读连续地址 -> 同属 1 箱
+strided   = [tid * 1024 * 4 for tid in range(32)]  # 32 人跨行读列 -> 散落 32 箱
+
+print(f"连续合并访存: 搬 {count_128b_trips(coalesced):>2} 箱 (带宽利用率 100%)")
+print(f"跨步跳读访存: 搬 {count_128b_trips(strided):>2} 箱 (吞吐暴跌，大量搬运白费!)")
+
+# 顺便算一算分块复用：N x N 矩阵乘把 T x T 原料留在桌边小篮子，搬运量直接缩小 T 倍
+N, T = 1024, 32
+print(f"朴素搬运元素数 = {2*N**3:,} | {T}x{T} 分块搬运 = {2*N**3//T:,} (省下 {T}x 搬运!)")
+```
+
+- **进入本节前记住这 3 个词**：
+  1. **Warp（线程束）**：32 个硬件绑在一起齐步走的最小执行编队；
+  2. **SRAM vs HBM**：手边极快但极小的“工作台篮子” vs 楼外极大但很慢的“主仓库”；
+  3. **合并访存（Coalescing）**：32 人读连续地址合为一车拉走，跳过地址就会拆成 32 趟空跑。
+
 ## 1. 为什么必须解决它？（第一性原理与真实痛点）
 
 现代大语言模型推理和训练面临的根本物理矛盾是**算力膨胀远快于显存带宽增长（Memory Wall）**。以 NVIDIA H100 SXM5 为例，其 BF16 Tensor Core 理论算力高达 **989 TFLOPS**，而片外 HBM3 显存带宽仅为 **3.35 TB/s**。这意味着 GPU 每从 HBM 搬运 1 字节 BF16 数据，计算单元就已经有能力完成约 **295 次浮点运算**；如果你的代码只是把数据从 HBM 读进来做一两次乘加就写回（例如朴素的 Elementwise 算子或 Batch=1 的 Decode），99% 以上的 Tensor Core 都在干等数据。
@@ -245,6 +272,8 @@ if __name__ == "__main__":
 - [ ] 能独立使用 `torch.cuda.Event`（含 Warmup 与 `synchronize`）无偏差地测量 GPU 真实带宽与 TFLOPS
 
 ## 6. 单卡动手 Lab（写进 ./labs/）
+
+> **TDD Kata 快速入口**：先在 `./labs/exercise.py` 补全 SM Occupancy、128B 合并访存与分块流量模型，再运行 `python scripts/run-labs.py --node gpu-architecture`（`--mode bugs` 可演练寄存器断崖与跨步访存故障）。
 
 ### Lab 1：绘制本机 GPU 硬件档案与实测带宽/算力达标率
 1. 在 `./labs/gpu_microbench.py` 运行第 3 节代码，并执行 `nvidia-smi -q -d CLOCK,MEMORY,POWER` 记录当前 Boost 频率与功耗墙。

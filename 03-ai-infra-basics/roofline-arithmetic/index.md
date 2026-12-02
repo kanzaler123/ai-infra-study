@@ -16,6 +16,34 @@ deliverable: 画出本机 GPU Roofline 曲线，定位 VectorAdd/LayerNorm/GEMM/
 
 > **定位**：拿到任何算子或模型部署配置，AI Infra 工程师的第一反应永远不是盲目改代码，而是先用纸笔算一笔账——它到底撞在了**显存带宽斜坡（Memory-bound）**还是**算力屋顶（Compute-bound）**上？Roofline 模型是贯穿算子融合、量化、Batching 与分布式并行的统一第一性框架。
 
+## 0. 5 分钟零基础直觉（生活类比 + 极简可跑玩具）
+
+- **一句话人话本质**：Roofline 就是给任何一段 GPU 代码做“体检”的尺子——先看它每搬 1 字节数据能做几次计算，一眼判断它到底是卡在“搬货慢（带宽墙）”还是“算得慢（算力顶）”。
+- **生活类比**：一家快递打包站每小时最多搬进来 **3.35 吨原料（显存带宽）**，站里机器每小时最多能打 **989 个大包（算力屋顶）**。如果你每搬 1 公斤原料只顺手敲 1 下锤子（单用户 Decode），哪怕再买 10 倍快的打包机也毫无用处，因为传送带根本供不上货；只有把 300 个客户的包裹**攒成一批共享同一批模具（增大 Batch）**，才终于让打包机满速转起来。
+- **15 行零依赖可跑玩具**（亲手算出 H100 拐点与 Batch 从 1 到 512 的屋顶爬坡）：
+
+```python
+PEAK_TFLOPS, HBM_BW_TBS = 989.0, 3.35   # H100 BF16 规格
+RIDGE = PEAK_TFLOPS / HBM_BW_TBS        # 硬件拐点 ~= 295.2 FLOPs/Byte
+
+def roofline_gemm(M, N=4096, K=4096, elem_bytes=2):
+    flops = 2 * M * N * K
+    moved = (M * K + K * N + M * N) * elem_bytes
+    ai = flops / moved
+    tflops = min(PEAK_TFLOPS, HBM_BW_TBS * ai)
+    regime = "搬货墙(Memory)" if ai < RIDGE else "算力顶(Compute)"
+    return ai, tflops, regime
+
+for B in (1, 16, 128, 512):
+    ai, tf, reg = roofline_gemm(B)
+    print(f"Batch={B:>3} | AI={ai:6.1f} F/B | 理论极限={tf:6.1f} TFLOPS | {reg}")
+```
+
+- **进入本节前记住这 3 个词**：
+  1. **算术强度（AI）**：`计算量 ÷ 搬运字节数`，衡量“搬一趟货干了多少活”；
+  2. **硬件拐点（Ridge Point）**：算力峰值 ÷ 带宽峰值，跨过这条线才算真正用满 GPU；
+  3. **Memory-bound vs Compute-bound**：前者靠量化/融合/凑 Batch 治，后者靠更高算力/更低精度治，绝不能治错病。
+
 ## 1. 为什么必须解决它？（第一性原理与真实痛点）
 
 新手做 GPU 优化最常踩的坑是**治错病**：对着一个 `LayerNorm` 或 Batch=1 的 LLM Decode 拼命调 Tensor Core / FP8 算力，耗时纹丝不动；或者对着已经 Compute-bound 的大尺寸 Prefill GEMM 纠结减少少量激活访存，收益几乎为零。根本原因在于没有量化**计算量（FLOPs）**与**片外显存搬运量（Bytes）**的比值。
@@ -279,6 +307,8 @@ if __name__ == "__main__":
 - [ ] 能根据算子落在 Roofline 图上的位置（斜坡上、屋顶上、或远低于屋顶线）精准诊断瓶颈与对应优化手段
 
 ## 6. 单卡动手 Lab（写进 ./labs/）
+
+> **TDD Kata 快速入口**：先在 `./labs/exercise.py` 完成 Roofline 拐点与瓶颈分类器，再运行 `python scripts/run-labs.py --node roofline-arithmetic`（`--mode bugs` 复现稀疏标称误诊与 Decode 治错病）。
 
 ### Lab 1：绘制本机实测 Roofline 并验证 MatVec 到 GEMM 的“免费吞吐区间”
 1. 将第 3 节脚本保存为 `./labs/roofline_bench.py` 运行，观察输出表格和 `roofline.png`。

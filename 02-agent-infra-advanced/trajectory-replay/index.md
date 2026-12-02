@@ -16,6 +16,37 @@ deliverable: 实现工具录制与离线 Mock 回放引擎，能零副作用复�
 
 > **告别“玄学复现”的工程利器**：写普通后端 Bug 时，你只要构造一个固定入参跑单元测试就能 100% 稳定复现；但 Agent 线上一次跑偏往往依赖当时的外部网页内容、已经变化的数据库行、耗时 2 分钟的沙箱操作，外加模型采样本身的随机性——等你 10 分钟后手动重跑时，现场早已面目全非。**确定性轨迹录制与离线回放（Record / Mock Replay）**以及**第 $k$ 步分叉调试（Fork from Step $k$）**，把不可复现的概率型故障变成毫秒级、零成本、零副作用的本地单测。
 
+## 0. 5 分钟零基础直觉（生活类比 + 极简可跑玩具）
+
+- **一句话大白话本质**：把 Agent 线上调用工具的输入输出录成“磁带（Cassette）”，修 Bug 或重构代码时直接断网播磁带毫秒级复现，零花钱、零重复发邮件、还能精准抓出参数漂移。
+- **生活类比**：飞行员复盘一次着陆失误，不可能真的把价值数亿的客机再飞上天、按同样大风重摔一次；工程师把黑匣子（轨迹录像）导进地面模拟舱，不仅能 0 风险反复重放全过程，还能直接快进到“着陆前 30 秒（Fork from Step $k$）”换套新操作方案对比结果。
+- **极简可跑玩具（16 行体验“录制磁带 → 断网零副作用回放 → 抓出参数漂移”）**：
+
+```python
+import json
+
+cassette, live_calls = {}, 0
+def record(step: int, tool: str, args: dict):
+    global live_calls; live_calls += 1
+    res = {"refunded": args["usd"]}
+    cassette[step] = (tool, json.dumps(args, sort_keys=True), res)
+    return res
+
+def replay(step: int, tool: str, args: dict):
+    rec_tool, rec_args, rec_res = cassette[step]
+    if (tool, json.dumps(args, sort_keys=True)) != (rec_tool, rec_args):
+        raise ValueError(f"检测到漂移！期望 {(rec_tool, rec_args)}")
+    return rec_res  # 零真实调用！
+
+record(1, "refund", {"usd": 50, "order": "A1"})
+print("离线回放命中:", replay(1, "refund", {"order": "A1", "usd": 50}), "| 真实调用仍为:", live_calls)
+```
+
+- **进入本节前记住这 3 个词**：
+  1. **规范化录像带（Canonical Cassette）**：剔除随机 `request_id`/`timestamp` 并按字典序哈希参数，确保离线回放稳定命中。
+  2. **漂移检测（Drift Detection）**：重构代码后断网跑 `STRICT` 回放，只要多调一步、换错工具或改坏参数，立刻秒级报错拦截。
+  3. **错误分类学（Failure Taxonomy）**：人工通读 20~30 条失败轨迹按根因归类排序，优先修帕累托榜首的工程底座 Bug，告别盲目贴 Prompt 补丁。
+
 ## 1. 为什么必须解决它？（第一性原理与真实痛点）
 
 没有轨迹回放系统时，Agent 工程师的日常开发循环会陷入三重泥潭：
@@ -320,6 +351,8 @@ if __name__ == "__main__":
 - [ ] 清楚离线 Mock Replay 的能力边界——知道哪些改动必须切到 Fork 模式或真实沙箱评测，不能只依赖纯 Mock
 
 ## 6. 本地动手 Lab（写进 ./labs/）
+
+> **Kata 快速开练（红→绿 TDD）**：打开 `./labs/exercise.py` 补全 `# TODO(Kata)`，运行 `python scripts/run-labs.py --node trajectory-replay` 验证（参考实现 `--mode solution --no-record`，故障演练 `--mode bugs`）。
 
 ### Lab 1：为 `mini_harness` 实现离线 Cassette 录制与零副作用回放测试
 1. 在 `./labs/replay_engine.py` 中将 `TrajectoryRecorder` 与 `MockReplayGateway` 接入你的 `mini_harness`，录制 5 条涵盖不同场景（多轮搜索、报错重试、代码执行）的真实多轮轨迹保存至 `./labs/cassettes/`。

@@ -16,6 +16,37 @@ deliverable: 用 SQLite WAL/Checkpoint 实现崩溃续跑与挂起审批，强�
 
 > **为什么是生产 Agent 的分水岭**：单机 Demo 里的 `while True` 循环把全部状态放在 Python 内存里；一旦长程 Agent 任务跑到第 18 分钟（耗时 40 次工具调用、烧掉数万 Token）时遭遇容器 OOM、节点滚动发布、上游 504 或长达 4 小时的人工审批，内存态运行时会瞬间归零——要么任务丢失，要么从头重跑导致**双倍账单与重复扣款/发信**。持久化执行（Durable Execution）把易失的执行栈变成可恢复的状态机。
 
+## 0. 5 分钟零基础直觉（生活类比 + 极简可跑玩具）
+
+- **一句话大白话本质**：把 Agent 每做完一步的结果立刻记进硬盘账本，哪怕机器突然断电重启，也只从断掉的那一步接着跑，绝不重复扣款或重烧前面花过的 Token。
+- **生活类比**：打单机 RPG 闯 10 关，如果不存档，第 9 关停电就得从第 1 关重打；更可怕的是，现实里第 2 关是“给客户打款 500 元”，从头重打一遍就会重复打款！**持久化执行**就是每过一关先写不可篡改的通关存档（WAL），重启时直接读档秒跳前 8 关，连等审批都能先关机释放内存、明天再读档接着打。
+- **极简可跑玩具（16 行体验“写账本 → 模拟崩溃 → 重启跳过已完成步骤”）**：
+
+```python
+wal_disk, charge_count = {}, 0
+
+def run_step(step_id: str, fn):
+    if step_id in wal_disk:
+        return wal_disk[step_id]  # 命中账本，零重复执行！
+    res = fn()
+    wal_disk[step_id] = res
+    return res
+
+def charge_card():
+    global charge_count; charge_count += 1; return "tx_001"
+
+# 第一次运行：扣款成功后崩溃
+tx1 = run_step("step1_charge", charge_card)
+# 重启重放：step1 命中 WAL 直接返回，不会二次扣款
+tx2 = run_step("step1_charge", charge_card)
+print(f"重启前后结果一致={tx1 == tx2}, 实际扣款次数={charge_count}")
+```
+
+- **进入本节前记住这 3 个词**：
+  1. **预写日志（WAL / Checkpoint）**：先持久化落盘再推进状态，进程强杀或断电后按账本精准恢复。
+  2. **记忆化重放（Memoized Replay）**：重启后已完成的步骤直接返回落盘结果，零真实 LLM/工具二次调用。
+  3. **确定性幂等键（Idempotency Key）**：用 `(run_id, step_id)` 算固定编号传给外部写接口，堵住“远端已成功但本地未提交前崩溃”的临界窗口。
+
 ## 1. 为什么必须解决它？（第一性原理与真实痛点）
 
 把 PyTorch 训练类比到 Agent Infra：训练 70B 模型绝不可能不存 Checkpoint，因为单卡故障的期望间隔远小于总训练时长。长程 Agent 同理，且风险比训练更苛刻——**训练重算只是浪费算力，而 Agent 工具调用带有不可逆外部副作用（External Side Effects）**：
@@ -319,6 +350,8 @@ if __name__ == "__main__":
 - [ ] 能处理 Workflow 代码版本升级与旧历史事件日志的兼容性问题（Patching / Versioning）
 
 ## 6. 本地动手 Lab（写进 ./labs/）
+
+> **Kata 快速开练（红→绿 TDD）**：打开 `./labs/exercise.py` 补全 `# TODO(Kata)`，运行 `python scripts/run-labs.py --node durable-execution` 验证（参考实现 `--mode solution --no-record`，故障演练 `--mode bugs`）。
 
 ### Lab 1：为 `mini_harness` 接入 SQLite WAL 持久化与强杀续跑验证
 1. 在 `./labs/durable_harness.py` 中基于 `runs` / `events` / `checkpoints` 三张表改造阶段 1 的 `mini_harness`，把每次 LLM 调用和工具调用包装为带全局计数器 `call_counter` 的持久化步骤，每完成 2 步自动写一次 Checkpoint。
