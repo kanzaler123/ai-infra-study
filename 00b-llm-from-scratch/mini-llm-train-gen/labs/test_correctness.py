@@ -94,6 +94,39 @@ class TestMiniLLMTrainGen(unittest.TestCase):
         )
         self.assertTrue(out.startswith("red blue green"))
 
+    def test_bpe_and_modern_transformer_end_to_end(self) -> None:
+        sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+        try:
+            module = target.__name__
+            stage = "00b-llm-from-scratch"
+            bpe = importlib.import_module(f"{stage}.bpe-tokenizer.labs.{module}").ByteLevelBPE
+            lm = importlib.import_module(f"{stage}.modern-transformer.labs.{module}").ModernTransformerLM
+        finally:
+            sys.path.pop(0)
+        train = "red green blue red green blue. " * 12
+        valid = "blue green red. 一个新句子"
+        tok = bpe()
+        torch.manual_seed(17)
+        res = target.train_bpe_lm(tok, lm, train, valid, "red green blue. red green blue.",
+                                  steps=40, seq_len=8, max_new_tokens=10)
+        reference = bpe()
+        reference.train(train, vocab_size=264)
+        self.assertEqual(tok.merges, reference.merges)
+        self.assertIsInstance(res["model"], lm)
+        self.assertLess(sum(res["train_losses"][-5:]), sum(res["train_losses"][:5]))
+        prefix = tok.encode("red green blue. red green blue.")
+        self.assertEqual(res["generated_ids"][:len(prefix)], prefix)
+        self.assertEqual(len(res["generated_ids"]), len(prefix) + 10)
+        self.assertEqual(tok.decode(res["generated_ids"]), res["text"])
+        ids = torch.tensor(tok.encode(valid))
+        with torch.no_grad():
+            nll = 0.0
+            for i in range(len(ids) - 1):
+                context = ids[i - i % 8:i + 1].unsqueeze(0)
+                probs = res["model"](context)[0, -1].log_softmax(-1)
+                nll -= probs[ids[i + 1]].item()
+        self.assertAlmostEqual(res["validation_loss"], nll / (len(ids) - 1), places=4)
+
     def test_generate_text_crops_beyond_block_size(self) -> None:
         corpus = "abcde " * 20
         res = target.train_mini_lm(corpus, steps=20, seq_len=8, batch_size=8, d_model=16, n_heads=2, n_layers=1)

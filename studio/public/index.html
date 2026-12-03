@@ -4,10 +4,18 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>AI × Agent Infra · Study Studio</title>
-  <link rel="stylesheet" href="./vendor/katex/katex.min.css" />
-  <link id="hljs-theme-link" rel="stylesheet" href="./vendor/hljs-styles/github.min.css" />
+  <link rel="preload" href="./styles.css" as="style" />
+  <link rel="modulepreload" href="./app.js" />
+  <script id="studio-head-bootstrap"></script>
   <link rel="stylesheet" href="./styles.css" />
-  <link rel="stylesheet" href="./widgets-extra.css" />
+  <link rel="stylesheet" href="./vendor/katex/katex.min.css" media="print" onload="this.media='all'" />
+  <link id="hljs-theme-link" rel="stylesheet" href="./vendor/hljs-styles/github.min.css" media="print" onload="this.media='all'" />
+  <link rel="stylesheet" href="./widgets-extra.css" media="print" onload="this.media='all'" />
+  <noscript>
+    <link rel="stylesheet" href="./vendor/katex/katex.min.css" />
+    <link rel="stylesheet" href="./vendor/hljs-styles/github.min.css" />
+    <link rel="stylesheet" href="./widgets-extra.css" />
+  </noscript>
 </head>
 <body>
   <div class="app-shell">
@@ -248,7 +256,6 @@
   <!-- Toast Stack -->
   <div class="toast-stack" id="toast-stack"></div>
 
-  <script src="./vendor/mermaid/mermaid.min.js"></script>
   <script type="module" src="./app.js"></script>
 </body>
 </html>

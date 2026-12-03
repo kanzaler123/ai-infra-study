@@ -1,7 +1,13 @@
-import { mountNodeWidget } from './widgets.js';
-import { renderFsrsReviewView } from './fsrs.js';
-import { renderDrillsView } from './drills.js';
-import { mountFeynmanExaminer, runPyodideExercise } from './examiner.js';
+/* Lazy dynamic module loaders: defer ~380KB secondary modules until needed */
+const _modCache = {};
+function loadModuleOnce(key, specifier) {
+  if (!_modCache[key]) _modCache[key] = import(specifier);
+  return _modCache[key];
+}
+const loadWidgetsMod = () => loadModuleOnce('widgets', './widgets.js');
+const loadFsrsMod = () => loadModuleOnce('fsrs', './fsrs.js');
+const loadDrillsMod = () => loadModuleOnce('drills', './drills.js');
+const loadExaminerMod = () => loadModuleOnce('examiner', './examiner.js');
 
 const IS_STATIC = Boolean(window.__STUDIO_STATIC__);
 const IS_PUBLIC_READER = IS_STATIC;
@@ -173,8 +179,17 @@ function computeClientMastery(node) {
 }
 
 function applyStaticOverridesToWorkspace(baseWs) {
-  const ws = structuredClone(baseWs);
   const { statuses, checkboxes, quizPassed, labVerified } = readStaticOverrides();
+  // Zero-clone fast path: skip 306KB structuredClone & full Kahn topo sort when no local overrides exist
+  if (
+    Object.keys(statuses).length === 0 &&
+    Object.keys(checkboxes).length === 0 &&
+    Object.keys(quizPassed).length === 0 &&
+    Object.keys(labVerified).length === 0
+  ) {
+    return baseWs;
+  }
+  const ws = structuredClone(baseWs);
 
   const globalById = new Map();
   const allNodes = [];
@@ -306,9 +321,15 @@ function applyStaticOverridesToWorkspace(baseWs) {
   return ws;
 }
 
-async function fetchWorkspace() {
-  if (!IS_STATIC) return api('/api/workspace');
-  const raw = await api('./data/workspace.json');
+async function fetchWorkspace({ refresh = false } = {}) {
+  if (!IS_STATIC) return api(refresh ? '/api/workspace?refresh=1' : '/api/workspace');
+  let raw = null;
+  if (!refresh && window.__STUDIO_WS_PROMISE__) {
+    const pre = window.__STUDIO_WS_PROMISE__;
+    window.__STUDIO_WS_PROMISE__ = null;
+    raw = await pre;
+  }
+  if (!raw) raw = await api('./data/workspace.json');
   state.baseWorkspace = raw;
   return applyStaticOverridesToWorkspace(raw);
 }
@@ -417,8 +438,27 @@ async function persistDrillStats(nextStats) {
   }
 }
 
+let _repoAbsIndexSource = null;
+let _repoAbsByNode = new Map();
+
 function getRepoAbsorptionsForNode(nodeId) {
-  return (state.repoAbsorptions || []).filter((r) => Array.isArray(r.nodeIds) && r.nodeIds.includes(nodeId));
+  const list = state.repoAbsorptions || [];
+  if (_repoAbsIndexSource !== list) {
+    _repoAbsIndexSource = list;
+    _repoAbsByNode = new Map();
+    for (const r of list) {
+      if (!Array.isArray(r.nodeIds)) continue;
+      for (const nid of r.nodeIds) {
+        let bucket = _repoAbsByNode.get(nid);
+        if (!bucket) {
+          bucket = [];
+          _repoAbsByNode.set(nid, bucket);
+        }
+        bucket.push(r);
+      }
+    }
+  }
+  return _repoAbsByNode.get(nodeId) || [];
 }
 
 function renderRepoAbsorptionCardHtml(repo, { showNodePills = false, nodeLookup = {} } = {}) {
@@ -476,13 +516,143 @@ function renderRepoAbsorptionCardHtml(repo, { showNodePills = false, nodeLookup 
   `;
 }
 
-async function fetchFile(relPath) {
-  if (!IS_STATIC) return api(`/api/file?path=${encodeURIComponent(relPath)}`);
-  const encoded = relPath
-    .split('/')
-    .map((seg) => encodeURIComponent(seg))
-    .join('/');
-  return api(`./data/files/${encoded}.json`);
+/* Client-side LRU file cache + in-flight request deduplication + hover prefetch */
+const FILE_CACHE_MAX = 96;
+const fileCache = new Map();
+const inFlightFiles = new Map();
+
+function cacheFilePayload(file) {
+  if (!file || !file.path) return;
+  if (fileCache.has(file.path)) fileCache.delete(file.path);
+  else if (fileCache.size >= FILE_CACHE_MAX) {
+    const oldest = fileCache.keys().next().value;
+    fileCache.delete(oldest);
+  }
+  fileCache.set(file.path, file);
+}
+
+function invalidateFileCache(relPath = null) {
+  if (relPath) fileCache.delete(relPath);
+  else fileCache.clear();
+}
+
+async function fetchFile(relPath, { bypassCache = false } = {}) {
+  if (!bypassCache) {
+    const hit = fileCache.get(relPath);
+    if (hit) {
+      fileCache.delete(relPath);
+      fileCache.set(relPath, hit);
+      return hit;
+    }
+    const pending = inFlightFiles.get(relPath);
+    if (pending) return pending;
+  }
+
+  const reqPromise = (async () => {
+    const data = !IS_STATIC
+      ? await api(`/api/file?path=${encodeURIComponent(relPath)}`)
+      : await api(
+          `./data/files/${relPath
+            .split('/')
+            .map((seg) => encodeURIComponent(seg))
+            .join('/')}.json`
+        );
+    cacheFilePayload(data);
+    return data;
+  })().finally(() => {
+    inFlightFiles.delete(relPath);
+  });
+
+  inFlightFiles.set(relPath, reqPromise);
+  return reqPromise;
+}
+
+function prefetchFile(relPath) {
+  if (!relPath || fileCache.has(relPath) || inFlightFiles.has(relPath)) return;
+  fetchFile(relPath).catch(() => {});
+}
+
+/* Pre-indexed zero-alloc integer bigram static search engine + instant metadata fallback */
+let staticSearchIndex = null;
+let staticSearchLoadPromise = null;
+
+function preloadStaticSearchCorpus() {
+  if (!IS_STATIC || state.staticSearchCorpus) return Promise.resolve(state.staticSearchCorpus);
+  if (!staticSearchLoadPromise) {
+    staticSearchLoadPromise = api('./data/search-index.json')
+      .then((corpus) => {
+        state.staticSearchCorpus = corpus;
+        staticSearchIndex = buildClientSearchIndex(corpus);
+        return corpus;
+      })
+      .catch((err) => {
+        staticSearchLoadPromise = null;
+        throw err;
+      });
+  }
+  return staticSearchLoadPromise;
+}
+
+function searchWorkspaceMetadataInstant(q) {
+  const ws = state.workspace;
+  if (!ws) return [];
+  const needle = q.toLowerCase();
+  const hits = [];
+  for (const stage of ws.stages || []) {
+    const stageLabel = `${stage.shortLabel} · ${stage.title}`;
+    for (const node of stage.nodes || []) {
+      const hay = `${node.id} ${node.title} ${node.titleEn || ''} ${node.deliverable || ''}`.toLowerCase();
+      if (!hay.includes(needle)) continue;
+      const titleHit = node.title.toLowerCase().includes(needle) || node.id.includes(needle);
+      hits.push({
+        type: 'node',
+        stageId: stage.id,
+        stageLabel,
+        nodeId: node.id,
+        title: node.title,
+        subtitle: IS_PUBLIC_READER
+          ? `${node.indexLabel} · ${node.stage}`
+          : `${node.indexLabel} · ${node.stage} · ${node.computedStatus}`,
+        path: node.indexPath,
+        snippet: node.deliverable || node.titleEn || node.indexPath,
+        score: titleHit ? 10 : 5,
+      });
+    }
+  }
+  return hits.sort((a, b) => b.score - a.score).slice(0, 30);
+}
+
+function buildClientSearchIndex(corpus) {
+  const docs = new Array(corpus.length);
+  const uniMap = new Map();
+  const biMap = new Map();
+  for (let i = 0; i < corpus.length; i += 1) {
+    const item = corpus[i];
+    const textLower = item.text.toLowerCase();
+    const titleLower = item.title.toLowerCase();
+    const nodeIdLower = item.nodeId || '';
+    const hayLower = `${nodeIdLower} ${item.title} ${item.titleEn || ''} ${item.deliverable || ''} ${item.text}`.toLowerCase();
+    docs[i] = { item, hayLower, textLower, titleLower, nodeIdLower };
+
+    const len = hayLower.length;
+    if (len === 0) continue;
+    let prev = hayLower.charCodeAt(0);
+    let uArr = uniMap.get(prev);
+    if (!uArr) uniMap.set(prev, [i]);
+    else if (uArr[uArr.length - 1] !== i) uArr.push(i);
+    for (let j = 1; j < len; j += 1) {
+      const cur = hayLower.charCodeAt(j);
+      uArr = uniMap.get(cur);
+      if (!uArr) uniMap.set(cur, [i]);
+      else if (uArr[uArr.length - 1] !== i) uArr.push(i);
+      const bi = (prev << 16) | cur;
+      let bArr = biMap.get(bi);
+      if (!bArr) biMap.set(bi, [i]);
+      else if (bArr[bArr.length - 1] !== i) bArr.push(i);
+      prev = cur;
+    }
+  }
+  return { docs, uniMap, biMap, stamp: new Uint32Array(corpus.length), gen: 0 };
 }
 
 async function searchWorkspace(q) {
@@ -490,20 +660,73 @@ async function searchWorkspace(q) {
     const data = await api(`/api/search?q=${encodeURIComponent(q)}`);
     return data.results || [];
   }
-  if (!state.staticSearchCorpus) {
-    state.staticSearchCorpus = await api('./data/search-index.json');
+  if (!staticSearchIndex) {
+    // Trigger full-text index download without blocking immediate title/node search
+    preloadStaticSearchCorpus()
+      .then(() => {
+        const inputEl = $('#search-input');
+        const modal = $('#search-modal');
+        if (modal && !modal.hidden && inputEl && inputEl.value.trim() === q) {
+          searchWorkspace(q).then((fullHits) => {
+            if (inputEl.value.trim() === q) {
+              state.searchResults = fullHits;
+              state.searchCursor = 0;
+              renderSearchResults();
+            }
+          });
+        }
+      })
+      .catch(() => {});
+    return searchWorkspaceMetadataInstant(q);
   }
   const needle = q.toLowerCase();
+  if (!needle) return [];
+
+  const idx = staticSearchIndex;
+  let candidates;
+  if (needle.length === 1) {
+    candidates = idx.uniMap.get(needle.charCodeAt(0)) || [];
+  } else {
+    const lists = [];
+    let miss = false;
+    for (let k = 0; k < needle.length - 1; k += 1) {
+      const l = idx.biMap.get((needle.charCodeAt(k) << 16) | needle.charCodeAt(k + 1));
+      if (!l) {
+        miss = true;
+        break;
+      }
+      lists.push(l);
+    }
+    if (miss) {
+      candidates = [];
+    } else {
+      lists.sort((a, b) => a.length - b.length);
+      candidates = lists[0];
+      for (let li = 1; li < lists.length; li += 1) {
+        const nl = lists[li];
+        idx.gen += 1;
+        for (let x = 0; x < nl.length; x += 1) idx.stamp[nl[x]] = idx.gen;
+        const next = [];
+        for (let x = 0; x < candidates.length; x += 1) {
+          if (idx.stamp[candidates[x]] === idx.gen) next.push(candidates[x]);
+        }
+        candidates = next;
+        if (!candidates.length) break;
+      }
+    }
+  }
+
   const hits = [];
-  for (const item of state.staticSearchCorpus) {
-    const hay = `${item.nodeId || ''} ${item.title} ${item.titleEn || ''} ${item.deliverable || ''} ${item.text}`.toLowerCase();
-    if (!hay.includes(needle)) continue;
-    const pos = item.text.toLowerCase().indexOf(needle);
+  for (let i = 0; i < candidates.length; i += 1) {
+    const doc = idx.docs[candidates[i]];
+    if (!doc.hayLower.includes(needle)) continue;
+    const item = doc.item;
+    const pos = doc.textLower.indexOf(needle);
     const snippet =
       pos !== -1
         ? item.text.slice(Math.max(0, pos - 36), pos + needle.length + 72).trim()
         : item.deliverable || item.path;
-    const titleHit = item.title.toLowerCase().includes(needle) || (item.nodeId || '').includes(needle);
+    const titleHit = doc.titleLower.includes(needle) || doc.nodeIdLower.includes(needle);
     hits.push({
       type: item.type,
       stageId: item.stageId,
@@ -540,15 +763,58 @@ function toast(message) {
 }
 
 async function api(url, options = {}) {
-  const res = await fetch(url, {
-    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
-    ...options,
-  });
+  const method = (options.method || 'GET').toUpperCase();
+  const headers = { ...(options.headers || {}) };
+  if (method !== 'GET' && method !== 'HEAD' && !headers['Content-Type']) {
+    headers['Content-Type'] = 'application/json';
+  }
+  const res = await fetch(url, { ...options, headers });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     throw new Error(data.error || `请求失败 (${res.status})`);
   }
+  if (method !== 'GET') {
+    if (data?.file?.path) cacheFilePayload(data.file);
+    if (method === 'DELETE' && url.startsWith('/api/file?')) {
+      const p = new URLSearchParams(url.slice(url.indexOf('?') + 1)).get('path');
+      if (p) invalidateFileCache(p);
+    } else if (url.startsWith('/api/sync/import') || url.startsWith('/api/placement/apply')) {
+      invalidateFileCache();
+    }
+  }
   return data;
+}
+
+/* Lazy Mermaid Loader: avoids downloading & parsing 3.57 MB until a diagram is actually rendered */
+let mermaidLoadPromise = null;
+function initMermaidForCurrentTheme() {
+  if (!window.mermaid) return;
+  const theme = document.documentElement.dataset.theme || 'light';
+  window.mermaid.initialize({
+    startOnLoad: false,
+    theme: theme === 'dark' ? 'dark' : 'neutral',
+    securityLevel: 'loose',
+    flowchart: { useMaxWidth: false, htmlLabels: true },
+    sequence: { useMaxWidth: false },
+  });
+}
+
+function ensureMermaidLoaded() {
+  if (window.mermaid) return Promise.resolve(window.mermaid);
+  if (!mermaidLoadPromise) {
+    mermaidLoadPromise = new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = './vendor/mermaid/mermaid.min.js';
+      s.async = true;
+      s.onload = () => {
+        initMermaidForCurrentTheme();
+        resolve(window.mermaid);
+      };
+      s.onerror = () => reject(new Error('Failed to load Mermaid'));
+      document.head.appendChild(s);
+    });
+  }
+  return mermaidLoadPromise;
 }
 
 /* Theme management */
@@ -561,24 +827,26 @@ function applyTheme(theme) {
     theme === 'dark'
       ? './vendor/hljs-styles/github-dark-dimmed.min.css'
       : './vendor/hljs-styles/github.min.css';
-  if (window.mermaid) {
-    window.mermaid.initialize({
-      startOnLoad: false,
-      theme: theme === 'dark' ? 'dark' : 'neutral',
-      securityLevel: 'loose',
-      flowchart: { useMaxWidth: false, htmlLabels: true },
-      sequence: { useMaxWidth: false },
-    });
-  }
+  initMermaidForCurrentTheme();
 }
 
 async function renderMermaidDiagrams(container) {
-  if (!window.mermaid) return;
-  const blocks = $$('.mermaid', container);
+  const blocks = $$('.mermaid', container).filter(
+    (b) => !b.dataset.mermaidRendered && !b.closest('.is-tier-folded')
+  );
   if (!blocks.length) return;
   try {
-    blocks.forEach((b) => b.removeAttribute('data-processed'));
-    await window.mermaid.run({ nodes: blocks });
+    const mermaid = await ensureMermaidLoaded();
+    if (!mermaid || !container.isConnected) return;
+    const visible = blocks.filter(
+      (b) => b.isConnected && !b.dataset.mermaidRendered && !b.closest('.is-tier-folded')
+    );
+    if (!visible.length) return;
+    visible.forEach((b) => {
+      b.removeAttribute('data-processed');
+      b.dataset.mermaidRendered = '1';
+    });
+    await mermaid.run({ nodes: visible });
   } catch (err) {
     console.warn('Mermaid render warning:', err);
   }
@@ -808,77 +1076,110 @@ async function navigateToUtility(view, filePath = null, mode = 'read') {
   }
 }
 
+let staticSecondaryPromise = null;
+
+function ensureStaticSecondaryLoaded() {
+  if (!IS_STATIC) return Promise.resolve();
+  if (!staticSecondaryPromise) {
+    staticSecondaryPromise = Promise.all([fetchGlossary(), fetchRepoAbsorptions(), fetchFsrsCards()]).then(
+      ([glossary, repoAbsorptions, fsrsSeed]) => {
+        state.glossary = glossary;
+        state.repoAbsorptions = repoAbsorptions;
+        state.fsrsCards = fsrsSeed.cards || [];
+        renderSidebar();
+        if (state.view === 'node') {
+          const proseEl = $('.markdown-body');
+          if (proseEl && state.nodeId) hydrateGlossaryTerms(proseEl, state.nodeId);
+        }
+      }
+    );
+  }
+  return staticSecondaryPromise;
+}
+
 function renderFsrsPageView() {
   const workspace = $('#workspace');
-  workspace.innerHTML = `<div class="page-container" id="fsrs-root"></div>`;
+  workspace.innerHTML = `<div class="page-container" id="fsrs-root"><div class="loading-state">正在加载 FSRS-4.5 复习引擎…</div></div>`;
   const root = $('#fsrs-root', workspace);
   const today = getTodayIsoDay();
   if (state.fsrsState.lastDay !== today) {
     state.fsrsState.reviewedToday = 0;
     state.fsrsState.lastDay = today;
   }
-  renderFsrsReviewView(root, {
-    cards: getActiveFsrsDeck(),
-    fsrsState: state.fsrsState,
-    onRate: async (cardId, rating, res) => {
-      const nowDay = getTodayIsoDay();
-      if (state.fsrsState.lastDay !== nowDay) {
-        state.fsrsState.reviewedToday = 0;
-        state.fsrsState.lastDay = nowDay;
-      }
-      state.fsrsState.cards[cardId] = {
-        id: cardId,
-        stability: res.card.stability,
-        difficulty: res.card.difficulty,
-        reps: res.card.reps,
-        lapses: res.card.lapses,
-        lastReview: res.card.lastReview,
-        dueAt: res.card.dueAt,
-        state: res.card.state,
-      };
-      state.fsrsState.reviewedToday += 1;
-      await persistFsrsState();
-      renderSidebar();
-    },
-    onSyncDeck: (scope) => {
-      state.fsrsDeckScope = scope === 'learned' ? 'learned' : 'all';
-      toast(
-        state.fsrsDeckScope === 'learned'
-          ? `已切换为已学节点卡组（共 ${getActiveFsrsDeck().length} 张）`
-          : `已加载全量 66 节点 FSRS 卡组（共 ${state.fsrsCards.length} 张）`
-      );
-      renderSidebar();
-      renderFsrsPageView();
-    },
-    onJumpNode: (stageId, nodeId) => {
-      if (stageId && nodeId) navigateToNode(stageId, nodeId);
-    },
+  Promise.all([loadFsrsMod(), ensureStaticSecondaryLoaded()]).then(([{ renderFsrsReviewView }]) => {
+    if (!root.isConnected) return;
+    renderFsrsReviewView(root, {
+      cards: getActiveFsrsDeck(),
+      fsrsState: state.fsrsState,
+      onRate: async (cardId, rating, res) => {
+        const nowDay = getTodayIsoDay();
+        if (state.fsrsState.lastDay !== nowDay) {
+          state.fsrsState.reviewedToday = 0;
+          state.fsrsState.lastDay = nowDay;
+        }
+        state.fsrsState.cards[cardId] = {
+          id: cardId,
+          stability: res.card.stability,
+          difficulty: res.card.difficulty,
+          reps: res.card.reps,
+          lapses: res.card.lapses,
+          lastReview: res.card.lastReview,
+          dueAt: res.card.dueAt,
+          state: res.card.state,
+        };
+        state.fsrsState.reviewedToday += 1;
+        await persistFsrsState();
+        renderSidebar();
+      },
+      onSyncDeck: (scope) => {
+        state.fsrsDeckScope = scope === 'learned' ? 'learned' : 'all';
+        toast(
+          state.fsrsDeckScope === 'learned'
+            ? `已切换为已学节点卡组（共 ${getActiveFsrsDeck().length} 张）`
+            : `已加载全量 66 节点 FSRS 卡组（共 ${state.fsrsCards.length} 张）`
+        );
+        renderSidebar();
+        renderFsrsPageView();
+      },
+      onJumpNode: (stageId, nodeId) => {
+        if (stageId && nodeId) navigateToNode(stageId, nodeId);
+      },
+    });
   });
 }
 
 function renderDrillsPageView() {
   const workspace = $('#workspace');
-  workspace.innerHTML = `<div class="page-container" id="drills-root"></div>`;
+  workspace.innerHTML = `<div class="page-container" id="drills-root"><div class="loading-state">正在加载定量速算闯关…</div></div>`;
   const root = $('#drills-root', workspace);
-  renderDrillsView(root, {
-    stats: state.drillStats,
-    onRecordResult: async ({ stats }) => {
-      await persistDrillStats(stats);
-      renderSidebar();
-    },
-    onJumpNode: (stageId, nodeId) => {
-      if (stageId && nodeId) navigateToNode(stageId, nodeId);
-    },
+  loadDrillsMod().then(({ renderDrillsView }) => {
+    if (!root.isConnected) return;
+    renderDrillsView(root, {
+      stats: state.drillStats,
+      onRecordResult: async ({ stats }) => {
+        await persistDrillStats(stats);
+        renderSidebar();
+      },
+      onJumpNode: (stageId, nodeId) => {
+        if (stageId && nodeId) navigateToNode(stageId, nodeId);
+      },
+    });
   });
 }
 
+let _globalNodeMapWs = null;
+let _globalNodeMapCache = new Map();
+
 function getGlobalNodeMap() {
+  if (_globalNodeMapWs === state.workspace) return _globalNodeMapCache;
   const map = new Map();
   for (const st of state.workspace?.stages || []) {
     for (const n of st.nodes) {
       map.set(n.id, { ...n, stageShortLabel: st.shortLabel, stageTitle: st.title, track: st.track });
     }
   }
+  _globalNodeMapWs = state.workspace;
+  _globalNodeMapCache = map;
   return map;
 }
 
@@ -1004,7 +1305,10 @@ function renderGlobalDagView() {
                 <path d="M 0.8 1.2 L 7.2 4 L 0.8 6.8 L 2.2 4 Z" fill="var(--mastered)" />
               </marker>
             </defs>
-            <g data-gdag-edge-group></g>
+            <g data-gdag-layer="cross"></g>
+            <g data-gdag-layer="intra"></g>
+            <g data-gdag-layer="down"></g>
+            <g data-gdag-layer="up"></g>
           </svg>
 
           <div class="gdag-layout">
@@ -1075,104 +1379,141 @@ function renderGlobalDagView() {
     });
   });
 
+  const dagController = mountGlobalDagWiring($('#gdag-root', workspace), ws.globalDag?.edges || [], globalMap, crossMode);
+
   $$('#gdag-cross-group button', workspace).forEach((btn) => {
     btn.addEventListener('click', () => {
       state.globalCrossMode = btn.dataset.gcross;
-      renderGlobalDagView();
+      $$('#gdag-cross-group button', workspace).forEach((b) => {
+        b.classList.toggle('is-active', b === btn);
+      });
+      if (dagController) dagController.setCrossMode(state.globalCrossMode);
     });
   });
 
   $$('[data-jump-stage]', workspace).forEach((btn) => {
     btn.addEventListener('click', () => navigateToStage(btn.dataset.jumpStage));
   });
-
-  mountGlobalDagWiring($('#gdag-root', workspace), ws.globalDag?.edges || [], globalMap, crossMode);
 }
 
-function mountGlobalDagWiring(rootEl, edges, globalMap, crossMode) {
+let activeGlobalDagRO = null;
+
+function mountGlobalDagWiring(rootEl, edges, globalMap, initialCrossMode) {
+  if (activeGlobalDagRO) {
+    activeGlobalDagRO.disconnect();
+    activeGlobalDagRO = null;
+  }
+
   const stageEl = $('[data-gdag-stage]', rootEl);
   const svgEl = $('[data-gdag-svg]', rootEl);
-  const edgeGroup = $('[data-gdag-edge-group]', rootEl);
+  const layerCross = $('[data-gdag-layer="cross"]', rootEl);
+  const layerIntra = $('[data-gdag-layer="intra"]', rootEl);
+  const layerDown = $('[data-gdag-layer="down"]', rootEl);
+  const layerUp = $('[data-gdag-layer="up"]', rootEl);
   const readoutEl = $('#gdag-hover-readout', rootEl);
   const nodeEls = $$('[data-gdag-node]', rootEl);
-  if (!stageEl || !svgEl || !edgeGroup) return;
+  if (!stageEl || !svgEl || !layerCross || !layerIntra || !layerDown || !layerUp) return null;
 
+  let crossMode = initialCrossMode;
   const visibleIds = new Set(nodeEls.map((el) => el.dataset.gdagNode));
   const activeEdges = edges.filter((e) => visibleIds.has(e.from) && visibleIds.has(e.to));
 
+  // Precompute ancestor & dependent sets + readout strings once per mount (O(1) on every hover!)
+  const ancestorsByNode = new Map();
+  const dependentsByNode = new Map();
+  const readoutByNode = new Map();
+  for (const id of visibleIds) {
+    const cur = globalMap.get(id);
+    if (!cur) continue;
+    const anc = new Set();
+    const stack = [...(cur.allPrereqs || [])];
+    while (stack.length) {
+      const pid = stack.pop();
+      if (!anc.has(pid) && globalMap.has(pid)) {
+        anc.add(pid);
+        for (const gp of globalMap.get(pid).allPrereqs || []) stack.push(gp);
+      }
+    }
+    ancestorsByNode.set(id, anc);
+    dependentsByNode.set(id, new Set(cur.allDependents || []));
+    const pre = (cur.allPrereqs || []).map((p) => globalMap.get(p)?.title || p).join(' + ');
+    const dep = (cur.allDependents || []).map((d) => globalMap.get(d)?.title || d).join(' / ');
+    readoutByNode.set(id, `${cur.title}  ←  ${pre || '起点'}  |  解锁 →  ${dep || '收官'}`);
+  }
+
   const svgNs = 'http://www.w3.org/2000/svg';
-  const edgePaths = new Map();
-  activeEdges.forEach((e) => {
+  const crossFrag = document.createDocumentFragment();
+  const intraFrag = document.createDocumentFragment();
+  const edgeMeta = activeEdges.map((e) => {
     const p = document.createElementNS(svgNs, 'path');
     p.setAttribute('fill', 'none');
     p.setAttribute('stroke-linecap', 'round');
     p.setAttribute('stroke-linejoin', 'round');
     p.classList.add('gdag-edge', e.crossStage ? 'gdag-edge--cross' : 'gdag-edge--intra');
-    edgeGroup.appendChild(p);
-    edgePaths.set(e.id, p);
+    const homeLayer = e.crossStage ? layerCross : layerIntra;
+    (e.crossStage ? crossFrag : intraFrag).appendChild(p);
+    return { edge: e, el: p, homeLayer, curLayer: homeLayer, curTier: '', curMarker: '', curD: '' };
   });
+  layerCross.appendChild(crossFrag);
+  layerIntra.appendChild(intraFrag);
 
+  const nodeState = nodeEls.map((el) => ({ el, id: el.dataset.gdagNode, curTier: '' }));
+  const promoted = new Set();
   let hoveredId = null;
+  let spotlightRaf = 0;
 
-  function applySpotlight() {
-    const ancestors = new Set();
-    const directDeps = new Set();
-    if (hoveredId && globalMap.has(hoveredId)) {
-      const cur = globalMap.get(hoveredId);
-      const stack = [...(cur.allPrereqs || [])];
-      while (stack.length) {
-        const pid = stack.pop();
-        if (!ancestors.has(pid) && globalMap.has(pid)) {
-          ancestors.add(pid);
-          for (const gp of globalMap.get(pid).allPrereqs || []) stack.push(gp);
-        }
-      }
-      for (const d of cur.allDependents || []) directDeps.add(d);
+  function applySpotlightNow() {
+    spotlightRaf = 0;
+    const ancestors = hoveredId ? ancestorsByNode.get(hoveredId) : null;
+    const directDeps = hoveredId ? dependentsByNode.get(hoveredId) : null;
 
-      if (readoutEl) {
-        const pre = (cur.allPrereqs || [])
-          .map((id) => globalMap.get(id)?.title || id)
-          .join(' + ');
-        const dep = (cur.allDependents || [])
-          .map((id) => globalMap.get(id)?.title || id)
-          .join(' / ');
-        readoutEl.textContent = `${cur.title}  ←  ${pre || '起点'}  |  解锁 →  ${dep || '收官'}`;
-      }
-    } else if (readoutEl) {
-      readoutEl.textContent = '悬停任意节点高亮全链路跨阶段依赖 · 点击进入学习台';
+    if (readoutEl) {
+      readoutEl.textContent = hoveredId
+        ? readoutByNode.get(hoveredId) || ''
+        : '悬停任意节点高亮全链路跨阶段依赖 · 点击进入学习台';
     }
 
-    nodeEls.forEach((el) => {
-      const id = el.dataset.gdagNode;
-      if (!hoveredId) {
-        el.removeAttribute('data-gtier');
-      } else if (id === hoveredId) {
-        el.dataset.gtier = 'self';
-      } else if (ancestors.has(id)) {
-        el.dataset.gtier = 'ancestor';
-      } else if (directDeps.has(id)) {
-        el.dataset.gtier = 'dependent';
-      } else {
-        el.dataset.gtier = 'muted';
+    for (let i = 0; i < nodeState.length; i += 1) {
+      const ns = nodeState[i];
+      let nextTier = '';
+      if (hoveredId) {
+        if (ns.id === hoveredId) nextTier = 'self';
+        else if (ancestors?.has(ns.id)) nextTier = 'ancestor';
+        else if (directDeps?.has(ns.id)) nextTier = 'dependent';
+        else nextTier = 'muted';
       }
-    });
+      if (ns.curTier !== nextTier) {
+        ns.curTier = nextTier;
+        if (nextTier) ns.el.dataset.gtier = nextTier;
+        else ns.el.removeAttribute('data-gtier');
+      }
+    }
 
-    const rank = { hidden: 0, muted: 1, crossRest: 2, intraRest: 3, down: 4, up: 5 };
-    const ordered = [];
-    activeEdges.forEach((e) => {
-      const pathEl = edgePaths.get(e.id);
+    // Restore previously promoted edges back to their home layer only if no longer promoted
+    for (const em of promoted) {
+      em.el.parentNode !== em.homeLayer && em.homeLayer.appendChild(em.el);
+      em.curLayer = em.homeLayer;
+    }
+    promoted.clear();
+
+    for (let i = 0; i < edgeMeta.length; i += 1) {
+      const em = edgeMeta[i];
+      const e = em.edge;
       let tier = 'intraRest';
       let marker = 'url(#g-arrow-intra)';
+      let targetLayer = em.homeLayer;
 
       if (hoveredId) {
-        const isUp = e.to === hoveredId || (ancestors.has(e.to) && ancestors.has(e.from));
+        const isUp = e.to === hoveredId || (ancestors?.has(e.to) && ancestors?.has(e.from));
         const isDown = e.from === hoveredId;
         if (isUp) {
           tier = 'up';
           marker = 'url(#g-arrow-up)';
+          targetLayer = layerUp;
         } else if (isDown) {
           tier = 'down';
           marker = 'url(#g-arrow-down)';
+          targetLayer = layerDown;
         } else {
           tier = 'muted';
           marker = '';
@@ -1188,29 +1529,48 @@ function mountGlobalDagWiring(rootEl, edges, globalMap, crossMode) {
           tier = 'crossRest';
           marker = 'url(#g-arrow-cross)';
         }
-      } else {
-        tier = 'intraRest';
-        marker = 'url(#g-arrow-intra)';
       }
 
-      pathEl.dataset.etier = tier;
-      if (marker) pathEl.setAttribute('marker-end', marker);
-      else pathEl.removeAttribute('marker-end');
-      ordered.push({ pathEl, r: rank[tier] ?? 2 });
-    });
-
-    ordered.sort((a, b) => a.r - b.r).forEach(({ pathEl }) => edgeGroup.appendChild(pathEl));
+      if (em.curTier !== tier) {
+        em.curTier = tier;
+        em.el.dataset.etier = tier;
+      }
+      if (em.curMarker !== marker) {
+        em.curMarker = marker;
+        if (marker) em.el.setAttribute('marker-end', marker);
+        else em.el.removeAttribute('marker-end');
+      }
+      if (targetLayer !== em.curLayer) {
+        targetLayer.appendChild(em.el);
+        em.curLayer = targetLayer;
+        if (targetLayer !== em.homeLayer) promoted.add(em);
+      }
+    }
   }
 
+  function scheduleSpotlight() {
+    if (!spotlightRaf) spotlightRaf = requestAnimationFrame(applySpotlightNow);
+  }
+
+  let lastW = 0;
+  let lastH = 0;
+
   function measure() {
+    if (!stageEl.isConnected) {
+      if (activeGlobalDagRO) {
+        activeGlobalDagRO.disconnect();
+        activeGlobalDagRO = null;
+      }
+      return;
+    }
+
+    // Phase 1: Batch ALL DOM layout reads BEFORE any SVG writes (zero forced synchronous reflow!)
     const rect = stageEl.getBoundingClientRect();
     const w = stageEl.scrollWidth || rect.width;
     const h = stageEl.scrollHeight || rect.height;
-    svgEl.setAttribute('width', String(w));
-    svgEl.setAttribute('height', String(h));
-
     const boxes = new Map();
-    nodeEls.forEach((el) => {
+    for (let i = 0; i < nodeEls.length; i += 1) {
+      const el = nodeEls[i];
       const r = el.getBoundingClientRect();
       const left = r.left - rect.left;
       const top = r.top - rect.top;
@@ -1224,30 +1584,32 @@ function mountGlobalDagWiring(rootEl, edges, globalMap, crossMode) {
         cx: left + r.width / 2,
         cy: top + r.height / 2,
       });
-    });
+    }
 
-    // Spread multiple incoming edges across target card top width for clean arrowheads
+    // Phase 2: Pure JS path geometry computation
     const incoming = new Map();
     const outgoing = new Map();
-    activeEdges.forEach((e) => {
+    for (let i = 0; i < activeEdges.length; i += 1) {
+      const e = activeEdges[i];
       const f = boxes.get(e.from);
       const t = boxes.get(e.to);
-      if (!f || !t) return;
-      const sameRow = Math.abs(f.cy - t.cy) < Math.min(f.height, t.height) * 0.55;
-      if (sameRow) return;
-      if (!incoming.has(e.to)) incoming.set(e.to, []);
-      incoming.get(e.to).push(e);
-      if (!outgoing.has(e.from)) outgoing.set(e.from, []);
-      outgoing.get(e.from).push(e);
-    });
+      if (!f || !t) continue;
+      if (Math.abs(f.cy - t.cy) < Math.min(f.height, t.height) * 0.55) continue;
+      let inc = incoming.get(e.to);
+      if (!inc) { inc = []; incoming.set(e.to, inc); }
+      inc.push(e);
+      let out = outgoing.get(e.from);
+      if (!out) { out = []; outgoing.set(e.from, out); }
+      out.push(e);
+    }
 
     const targetX = new Map();
     for (const [tid, list] of incoming.entries()) {
       const t = boxes.get(tid);
-      const sorted = [...list].sort((a, b) => (boxes.get(a.from)?.cx ?? 0) - (boxes.get(b.from)?.cx ?? 0));
-      if (sorted.length === 1) {
-        targetX.set(sorted[0].id, t.cx);
+      if (list.length === 1) {
+        targetX.set(list[0].id, t.cx);
       } else {
+        const sorted = [...list].sort((a, b) => (boxes.get(a.from)?.cx ?? 0) - (boxes.get(b.from)?.cx ?? 0));
         const spread = Math.min(20, (t.width * 0.55) / (sorted.length - 1));
         sorted.forEach((e, idx) => targetX.set(e.id, t.cx + (idx - (sorted.length - 1) / 2) * spread));
       }
@@ -1256,86 +1618,132 @@ function mountGlobalDagWiring(rootEl, edges, globalMap, crossMode) {
     const sourceX = new Map();
     for (const [fid, list] of outgoing.entries()) {
       const f = boxes.get(fid);
-      const sorted = [...list].sort((a, b) => (boxes.get(a.to)?.cx ?? 0) - (boxes.get(b.to)?.cx ?? 0));
-      if (sorted.length === 1) {
-        sourceX.set(sorted[0].id, f.cx);
+      if (list.length === 1) {
+        sourceX.set(list[0].id, f.cx);
       } else {
+        const sorted = [...list].sort((a, b) => (boxes.get(a.to)?.cx ?? 0) - (boxes.get(b.to)?.cx ?? 0));
         const spread = Math.min(18, (f.width * 0.5) / (sorted.length - 1));
         sorted.forEach((e, idx) => sourceX.set(e.id, f.cx + (idx - (sorted.length - 1) / 2) * spread));
       }
     }
 
+    // Phase 3: Batch ALL SVG writes (skip unchanged attributes)
+    if (w !== lastW) {
+      lastW = w;
+      svgEl.setAttribute('width', String(w));
+    }
+    if (h !== lastH) {
+      lastH = h;
+      svgEl.setAttribute('height', String(h));
+    }
+
     const GAP = 4;
-    activeEdges.forEach((e) => {
+    for (let i = 0; i < edgeMeta.length; i += 1) {
+      const em = edgeMeta[i];
+      const e = em.edge;
       const f = boxes.get(e.from);
       const t = boxes.get(e.to);
-      const el = edgePaths.get(e.id);
-      if (!f || !t) return;
+      if (!f || !t) continue;
 
+      let d;
       const sameRow = Math.abs(f.cy - t.cy) < Math.min(f.height, t.height) * 0.55;
       if (sameRow) {
         const l2r = f.cx <= t.cx;
         const sx = l2r ? f.right + GAP : f.left - GAP;
         const ex = l2r ? t.left - GAP : t.right + GAP;
         const y = (f.cy + t.cy) / 2;
-        el.setAttribute('d', `M ${sx.toFixed(1)} ${y.toFixed(1)} L ${ex.toFixed(1)} ${y.toFixed(1)}`);
+        d = `M ${sx.toFixed(1)} ${y.toFixed(1)} L ${ex.toFixed(1)} ${y.toFixed(1)}`;
       } else if (!e.crossStage) {
-        // Clean orthogonal rounded paths for intra-stage edges
         const sx = sourceX.get(e.id) ?? f.cx;
         const sy = f.bottom + GAP;
         const ex = targetX.get(e.id) ?? t.cx;
         const ey = t.top - GAP;
         if (Math.abs(ex - sx) < 3) {
-          el.setAttribute('d', `M ${sx.toFixed(1)} ${sy.toFixed(1)} L ${sx.toFixed(1)} ${ey.toFixed(1)}`);
+          d = `M ${sx.toFixed(1)} ${sy.toFixed(1)} L ${sx.toFixed(1)} ${ey.toFixed(1)}`;
         } else {
           const midY = sy + (ey - sy) * 0.5;
-          el.setAttribute(
-            'd',
-            buildRoundedOrthogonalPath(
-              [
-                { x: sx, y: sy },
-                { x: sx, y: midY },
-                { x: ex, y: midY },
-                { x: ex, y: ey },
-              ],
-              6
-            )
+          d = buildRoundedOrthogonalPath(
+            [
+              { x: sx, y: sy },
+              { x: sx, y: midY },
+              { x: ex, y: midY },
+              { x: ex, y: ey },
+            ],
+            6
           );
         }
       } else {
-        // Smooth cubic Bezier curves for cross-stage edges
         const sx = sourceX.get(e.id) ?? f.cx;
         const sy = f.bottom + GAP;
         const ex = targetX.get(e.id) ?? t.cx;
         const ey = t.top - GAP;
         const dy = Math.max(36, Math.abs(ey - sy));
         const ctrlOffset = Math.min(160, dy * 0.48);
-        el.setAttribute(
-          'd',
-          `M ${sx.toFixed(1)} ${sy.toFixed(1)} C ${sx.toFixed(1)} ${(sy + ctrlOffset).toFixed(1)}, ${ex.toFixed(1)} ${(ey - ctrlOffset).toFixed(1)}, ${ex.toFixed(1)} ${ey.toFixed(1)}`
-        );
+        d = `M ${sx.toFixed(1)} ${sy.toFixed(1)} C ${sx.toFixed(1)} ${(sy + ctrlOffset).toFixed(1)}, ${ex.toFixed(1)} ${(ey - ctrlOffset).toFixed(1)}, ${ex.toFixed(1)} ${ey.toFixed(1)}`;
       }
-    });
 
-    applySpotlight();
+      if (em.curD !== d) {
+        em.curD = d;
+        em.el.setAttribute('d', d);
+      }
+    }
+
+    applySpotlightNow();
   }
 
-  nodeEls.forEach((el) => {
-    const id = el.dataset.gdagNode;
-    el.addEventListener('mouseenter', () => {
-      hoveredId = id;
-      applySpotlight();
-    });
-    el.addEventListener('mouseleave', () => {
-      hoveredId = null;
-      applySpotlight();
-    });
-    el.addEventListener('click', () => navigateToNode(el.dataset.stageId, id));
+  // Event delegation on stageEl (3 listeners instead of 198 per render)
+  let hoverPrefetchTimer = 0;
+  stageEl.addEventListener('mouseover', (ev) => {
+    const nodeBtn = ev.target.closest?.('[data-gdag-node]');
+    if (!nodeBtn) return;
+    const id = nodeBtn.dataset.gdagNode;
+    if (hoveredId === id) return;
+    hoveredId = id;
+    scheduleSpotlight();
+    clearTimeout(hoverPrefetchTimer);
+    hoverPrefetchTimer = setTimeout(() => {
+      const targetNode = globalMap.get(id);
+      if (targetNode?.indexPath) prefetchFile(targetNode.indexPath);
+    }, 35);
   });
 
-  const ro = new ResizeObserver(() => requestAnimationFrame(measure));
+  stageEl.addEventListener('mouseout', (ev) => {
+    const nodeBtn = ev.target.closest?.('[data-gdag-node]');
+    if (!nodeBtn) return;
+    const nextBtn = ev.relatedTarget?.closest?.('[data-gdag-node]');
+    if (nextBtn === nodeBtn) return;
+    clearTimeout(hoverPrefetchTimer);
+    if (!nextBtn && hoveredId !== null) {
+      hoveredId = null;
+      scheduleSpotlight();
+    }
+  });
+
+  stageEl.addEventListener('click', (ev) => {
+    const nodeBtn = ev.target.closest?.('[data-gdag-node]');
+    if (!nodeBtn) return;
+    navigateToNode(nodeBtn.dataset.stageId, nodeBtn.dataset.gdagNode);
+  });
+
+  let measureRaf = 0;
+  const ro = new ResizeObserver(() => {
+    if (!measureRaf) {
+      measureRaf = requestAnimationFrame(() => {
+        measureRaf = 0;
+        measure();
+      });
+    }
+  });
+  activeGlobalDagRO = ro;
   ro.observe(stageEl);
   requestAnimationFrame(measure);
+
+  return {
+    setCrossMode(nextMode) {
+      crossMode = nextMode;
+      applySpotlightNow();
+    },
+  };
 }
 
 async function openWorkspaceFile(relPath, mode = 'read') {
@@ -2428,6 +2836,7 @@ function renderNodeWorkspace() {
         const secEl = $(`section.lecture-sec[data-sec="${secNum}"]`, workspace);
         if (secEl) {
           secEl.classList.remove('is-tier-folded');
+          renderMermaidDiagrams(secEl);
           secEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
         }
       });
@@ -2460,6 +2869,7 @@ function applyReadingTierToProse(proseEl, tier) {
   });
   const cta = $('.l0-next-cta', proseEl);
   if (cta) cta.hidden = effectiveTier !== 'L0';
+  renderMermaidDiagrams(proseEl);
 }
 
 function enhanceLectureProse(proseEl, stage, node) {
@@ -2535,7 +2945,10 @@ function enhanceLectureProse(proseEl, stage, node) {
     slot.className = 'node-widget-slot';
     if (anchor) anchor.insertAdjacentElement('afterend', slot);
     else proseEl.prepend(slot);
-    mountNodeWidget(slot, node.widget, node.id);
+    loadWidgetsMod().then(({ mountNodeWidget }) => {
+      if (!slot.isConnected) return;
+      mountNodeWidget(slot, node.widget, node.id);
+    });
   }
 
   // 3. Inject Interactive Lab Runner bar at top of §6
@@ -2634,56 +3047,67 @@ function enhanceLectureProse(proseEl, stage, node) {
 
   // 4. Mount Closed-Book Feynman / AI Socratic Examiner + self-check pass toggles inside §7 <details>
   const passedSet = new Set((node.quizPassed || []).map(Number));
-  $$('section.lecture-sec[data-sec="7"] details[data-quiz-index]', proseEl).forEach((det) => {
-    const qIdx = Number(det.dataset.quizIndex);
-    const checked = passedSet.has(qIdx);
-    if (!IS_PUBLIC_READER) {
-      const bar = document.createElement('div');
-      bar.className = 'quiz-pass-bar';
-      bar.innerHTML = `
-        <label class="quiz-pass-toggle">
-          <input type="checkbox" data-quiz-pass-idx="${qIdx}" ${checked ? 'checked' : ''} />
-          <span>已独立闭卷口述 / 推导过关（计入掌握度 20%）</span>
-        </label>
-      `;
-      det.appendChild(bar);
-      bar.querySelector('input')?.addEventListener('change', async (e) => {
-        await toggleQuizPassed(stage.id, node.id, qIdx, e.target.checked);
-      });
-    }
-
-    mountFeynmanExaminer(det, {
-      nodeTitle: node.title,
-      stageId: stage.id,
-      nodeId: node.id,
-      quizIndex: qIdx,
-      alreadyPassed: checked,
-      isStatic: IS_STATIC,
-      onMarkPassed: IS_PUBLIC_READER
-        ? undefined
-        : async (idx, passed) => {
-            await toggleQuizPassed(stage.id, node.id, idx, passed);
-          },
-      onGradeRemote: IS_STATIC
-        ? undefined
-        : async ({ questionText, referenceText, userAnswerText, apiConfig }) => {
-            if (!apiConfig?.baseUrl) {
-              throw new Error('请先点击右上角「⚙ AI 考官」配置兼容 OpenAI 的 Base URL（支持本地 Ollama / DeepSeek / OpenAI）。');
-            }
-            return api('/api/examiner/grade', {
-              method: 'POST',
-              body: JSON.stringify({
-                endpoint: apiConfig.baseUrl,
-                apiKey: apiConfig.apiKey || '',
-                model: apiConfig.model || 'gpt-4o-mini',
-                question: questionText,
-                reference: referenceText,
-                userAnswer: userAnswerText,
-              }),
-            });
-          },
+  const quizDetails = $$('section.lecture-sec[data-sec="7"] details[data-quiz-index]', proseEl);
+  if (quizDetails.length) {
+    const examinerMountTasks = [];
+    quizDetails.forEach((det) => {
+      const qIdx = Number(det.dataset.quizIndex);
+      const checked = passedSet.has(qIdx);
+      if (!IS_PUBLIC_READER) {
+        const bar = document.createElement('div');
+        bar.className = 'quiz-pass-bar';
+        bar.innerHTML = `
+          <label class="quiz-pass-toggle">
+            <input type="checkbox" data-quiz-pass-idx="${qIdx}" ${checked ? 'checked' : ''} />
+            <span>已独立闭卷口述 / 推导过关（计入掌握度 20%）</span>
+          </label>
+        `;
+        det.appendChild(bar);
+        bar.querySelector('input')?.addEventListener('change', async (e) => {
+          await toggleQuizPassed(stage.id, node.id, qIdx, e.target.checked);
+        });
+      }
+      examinerMountTasks.push({ det, qIdx, checked });
     });
-  });
+
+    loadExaminerMod().then(({ mountFeynmanExaminer }) => {
+      if (!proseEl.isConnected) return;
+      for (const { det, qIdx, checked } of examinerMountTasks) {
+        if (!det.isConnected) continue;
+        mountFeynmanExaminer(det, {
+          nodeTitle: node.title,
+          stageId: stage.id,
+          nodeId: node.id,
+          quizIndex: qIdx,
+          alreadyPassed: checked,
+          isStatic: IS_STATIC,
+          onMarkPassed: IS_PUBLIC_READER
+            ? undefined
+            : async (idx, passed) => {
+                await toggleQuizPassed(stage.id, node.id, idx, passed);
+              },
+          onGradeRemote: IS_STATIC
+            ? undefined
+            : async ({ questionText, referenceText, userAnswerText, apiConfig }) => {
+                if (!apiConfig?.baseUrl) {
+                  throw new Error('请先点击右上角「⚙ AI 考官」配置兼容 OpenAI 的 Base URL（支持本地 Ollama / DeepSeek / OpenAI）。');
+                }
+                return api('/api/examiner/grade', {
+                  method: 'POST',
+                  body: JSON.stringify({
+                    endpoint: apiConfig.baseUrl,
+                    apiKey: apiConfig.apiKey || '',
+                    model: apiConfig.model || 'gpt-4o-mini',
+                    question: questionText,
+                    reference: referenceText,
+                    userAnswer: userAnswerText,
+                  }),
+                });
+              },
+        });
+      }
+    });
+  }
 }
 
 async function toggleQuizPassed(stageId, nodeId, quizIndex, passed) {
@@ -3869,6 +4293,7 @@ function openCreateNoteModal({ scope, stageId = '', nodeId = '', heading = '新�
 /* Global Search Palette */
 function openSearchModal() {
   $('#search-modal').hidden = false;
+  if (IS_STATIC) preloadStaticSearchCorpus().catch(() => {});
   const input = $('#search-input');
   input.value = '';
   state.searchResults = [];
@@ -3934,10 +4359,26 @@ function setupGlobalListeners() {
       toast('已恢复为仓库同步进度');
       return;
     }
-    state.workspace = await fetchWorkspace();
+    invalidateFileCache();
+    state.workspace = await fetchWorkspace({ refresh: true });
     renderSidebar();
     await rerenderCurrentView();
     toast('已重新扫描本地文件');
+  });
+
+  // Delegated hover prefetch: warm file cache during pointer hover (~150ms before click)
+  $('#workspace')?.addEventListener('mouseover', (e) => {
+    const labBtn = e.target.closest?.('[data-open-lab-file]');
+    if (labBtn?.dataset.openLabFile) {
+      prefetchFile(labBtn.dataset.openLabFile);
+      return;
+    }
+    const nodeEl = e.target.closest?.('[data-jump-node],[data-node-id],[data-matrix-jump]');
+    if (!nodeEl) return;
+    const rawId = nodeEl.dataset.jumpNode || nodeEl.dataset.nodeId || nodeEl.dataset.matrixJump?.split('/')[1];
+    if (!rawId) return;
+    const targetNode = getGlobalNodeMap().get(rawId);
+    if (targetNode?.indexPath) prefetchFile(targetNode.indexPath);
   });
 
   $('#nav-global-dag')?.addEventListener('click', () => {
@@ -3972,7 +4413,11 @@ function setupGlobalListeners() {
     });
   });
 
-  $('#open-search').addEventListener('click', openSearchModal);
+  const openSearchBtn = $('#open-search');
+  openSearchBtn.addEventListener('click', openSearchModal);
+  if (IS_STATIC) {
+    openSearchBtn.addEventListener('mouseenter', () => preloadStaticSearchCorpus().catch(() => {}), { once: true });
+  }
 
   $$('[data-close-modal]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -4040,7 +4485,7 @@ function setupGlobalListeners() {
       state.searchResults = await searchWorkspace(q);
       state.searchCursor = 0;
       renderSearchResults();
-    }, 120);
+    }, 40);
   });
 
   document.addEventListener('keydown', (e) => {
@@ -4140,7 +4585,10 @@ async function runStaticPyodideLab(stageId, nodeId, exerciseCode, consoleEl) {
   };
   show('is-running', `⏳ 正在加载测试套件并初始化浏览器 Pyodide WASM 沙箱...`);
   try {
-    const testFile = await fetchFile(`${stageId}/${nodeId}/labs/test_correctness.py`);
+    const [testFile, { runPyodideExercise }] = await Promise.all([
+      fetchFile(`${stageId}/${nodeId}/labs/test_correctness.py`),
+      loadExaminerMod(),
+    ]);
     const res = await runPyodideExercise({
       exerciseCode,
       testCode: testFile.content || '',
@@ -4228,13 +4676,27 @@ function showGlossaryPopover(targetEl, entry) {
   });
 }
 
-function hydrateGlossaryTerms(proseEl, currentNodeId = '') {
-  const terms = state.glossary;
-  if (!proseEl || !Array.isArray(terms) || terms.length === 0) return;
+let _compiledGlossarySrc = null;
+let _compiledGlossaryLookup = null;
+let _compiledGlossaryByCanonical = null;
+let _compiledGlossaryPattern = null;
+let _glossaryWorkspaceDelegated = false;
 
+function getCompiledGlossary() {
+  const terms = state.glossary;
+  if (!Array.isArray(terms) || terms.length === 0) return null;
+  if (_compiledGlossarySrc === terms && _compiledGlossaryPattern) {
+    return {
+      lookup: _compiledGlossaryLookup,
+      byCanonical: _compiledGlossaryByCanonical,
+      pattern: _compiledGlossaryPattern,
+    };
+  }
   const lookup = new Map();
+  const byCanonical = new Map();
   const tokens = [];
   for (const t of terms) {
+    byCanonical.set(t.term, t);
     const forms = [t.term, ...(Array.isArray(t.aliases) ? t.aliases : [])].filter((s) => s && s.length >= 2);
     for (const f of forms) {
       const key = f.toLowerCase();
@@ -4247,28 +4709,49 @@ function hydrateGlossaryTerms(proseEl, currentNodeId = '') {
   tokens.sort((a, b) => b.length - a.length);
   const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const pattern = new RegExp(`(?<![A-Za-z0-9_])(${tokens.map(escRe).join('|')})(?![A-Za-z0-9_])`, 'gi');
+  _compiledGlossarySrc = terms;
+  _compiledGlossaryLookup = lookup;
+  _compiledGlossaryByCanonical = byCanonical;
+  _compiledGlossaryPattern = pattern;
+  return { lookup, byCanonical, pattern };
+}
 
-  const seenCanonical = new Set();
-  const skipTags = new Set(['CODE', 'PRE', 'A', 'H1', 'H2', 'H3', 'H4', 'BUTTON', 'SCRIPT', 'STYLE', 'SVG']);
-  const walker = document.createTreeWalker(proseEl, NodeFilter.SHOW_TEXT, {
-    acceptNode(node) {
-      if (!node.nodeValue || node.nodeValue.trim().length < 2) return NodeFilter.FILTER_REJECT;
-      let p = node.parentElement;
-      while (p && p !== proseEl) {
-        if (skipTags.has(p.tagName) || p.classList.contains('katex') || p.classList.contains('mermaid') || p.classList.contains('node-widget-slot') || p.classList.contains('glossary-term')) {
-          return NodeFilter.FILTER_REJECT;
-        }
-        p = p.parentElement;
+const GLOSSARY_SKIP_TAGS = new Set(['CODE', 'PRE', 'A', 'H1', 'H2', 'H3', 'H4', 'BUTTON', 'SCRIPT', 'STYLE', 'SVG']);
+
+function collectGlossaryTextNodes(root, out) {
+  for (let child = root.firstChild; child; child = child.nextSibling) {
+    if (child.nodeType === 3) {
+      if (child.nodeValue && child.nodeValue.trim().length >= 2) {
+        out.push(child);
       }
-      return NodeFilter.FILTER_ACCEPT;
-    },
-  });
+    } else if (child.nodeType === 1) {
+      // Prune entire subtrees (KaTeX, Mermaid, code cards, widgets, headings) in O(1)
+      if (
+        GLOSSARY_SKIP_TAGS.has(child.tagName) ||
+        child.classList.contains('katex') ||
+        child.classList.contains('mermaid') ||
+        child.classList.contains('node-widget-slot') ||
+        child.classList.contains('glossary-term')
+      ) {
+        continue;
+      }
+      collectGlossaryTextNodes(child, out);
+    }
+  }
+}
+
+function hydrateGlossaryTerms(proseEl, currentNodeId = '') {
+  const compiled = getCompiledGlossary();
+  if (!proseEl || !compiled) return;
+  const { lookup, byCanonical, pattern } = compiled;
 
   const textNodes = [];
-  while (walker.nextNode()) textNodes.push(walker.currentNode);
+  collectGlossaryTextNodes(proseEl, textNodes);
 
-  for (const tn of textNodes) {
+  const seenCanonical = new Set();
+  for (let i = 0; i < textNodes.length; i += 1) {
     if (seenCanonical.size >= 36) break;
+    const tn = textNodes[i];
     const text = tn.nodeValue;
     pattern.lastIndex = 0;
     let m;
@@ -4286,20 +4769,40 @@ function hydrateGlossaryTerms(proseEl, currentNodeId = '') {
       span.tabIndex = 0;
       span.textContent = m[0];
       span.dataset.glossaryKey = entry.term;
-      span.addEventListener('mouseenter', () => showGlossaryPopover(span, entry));
-      span.addEventListener('click', (ev) => {
-        ev.stopPropagation();
-        showGlossaryPopover(span, entry);
-      });
-      span.addEventListener('mouseleave', () => {
-        activeGlossaryTimer = setTimeout(hideGlossaryPopover, 260);
-      });
       frag.appendChild(span);
       lastIdx = m.index + m[0].length;
     }
     if (frag) {
       if (lastIdx < text.length) frag.appendChild(document.createTextNode(text.slice(lastIdx)));
       tn.parentNode?.replaceChild(frag, tn);
+    }
+  }
+
+  // Event delegation on #workspace (1 listener total instead of 108 per render)
+  if (!_glossaryWorkspaceDelegated) {
+    _glossaryWorkspaceDelegated = true;
+    const wsEl = $('#workspace');
+    if (wsEl) {
+      wsEl.addEventListener('mouseover', (ev) => {
+        const span = ev.target.closest?.('.glossary-term');
+        if (!span) return;
+        const entry = _compiledGlossaryByCanonical?.get(span.dataset.glossaryKey);
+        if (entry) showGlossaryPopover(span, entry);
+      });
+      wsEl.addEventListener('mouseout', (ev) => {
+        if (ev.target.closest?.('.glossary-term')) {
+          activeGlossaryTimer = setTimeout(hideGlossaryPopover, 260);
+        }
+      });
+      wsEl.addEventListener('click', (ev) => {
+        const span = ev.target.closest?.('.glossary-term');
+        if (!span) return;
+        const entry = _compiledGlossaryByCanonical?.get(span.dataset.glossaryKey);
+        if (entry) {
+          ev.stopPropagation();
+          showGlossaryPopover(span, entry);
+        }
+      });
     }
   }
 
@@ -4494,45 +4997,61 @@ async function boot() {
     }
   }
   setupGlobalListeners();
-  const [ws, glossary, repoAbsorptions, fsrsSeed] = await Promise.all([
-    fetchWorkspace(),
-    fetchGlossary(),
-    fetchRepoAbsorptions(),
-    fetchFsrsCards(),
-  ]);
-  state.workspace = ws;
-  state.glossary = glossary;
-  state.repoAbsorptions = repoAbsorptions;
-  state.fsrsCards = fsrsSeed.cards || [];
-  if (IS_STATIC) {
-    const ov = readStaticOverrides();
-    state.fsrsState = ov.fsrs || { cards: {}, reviewedToday: 0, lastDay: '' };
-    state.drillStats = ov.drillStats || { total: 0, correct: 0, streak: 0, bestStreak: 0, byCategory: {} };
-  } else {
-    state.fsrsState = fsrsSeed.fsrs || ws.fsrs || { cards: {}, reviewedToday: 0, lastDay: '' };
-    state.drillStats = ws.drillStats || { total: 0, correct: 0, streak: 0, bestStreak: 0, byCategory: {} };
-  }
-  renderSidebar();
 
-  const hash = window.location.hash;
-  if (hash.startsWith('#node=')) {
-    const [st, nd] = decodeURIComponent(hash.slice(6)).split('/');
-    if (st && nd) return navigateToNode(st, nd);
-  }
-  if (hash.startsWith('#stage=')) {
-    const st = decodeURIComponent(hash.slice(7));
-    if (state.workspace.stages.some((s) => s.id === st)) return navigateToStage(st);
-  }
-  if (hash.startsWith('#view=')) {
-    const v = decodeURIComponent(hash.slice(6));
-    const allowed = IS_PUBLIC_READER
-      ? ['global-dag', 'fsrs', 'drills', 'overview', 'library', 'papers', 'github', 'roadmap']
-      : ['global-dag', 'fsrs', 'drills', 'overview', 'library', 'inbox', 'progress', 'papers', 'github', 'roadmap', 'publish'];
-    if (allowed.includes(v)) {
-      return navigateToUtility(v);
+  const renderInitialRoute = () => {
+    const hash = window.location.hash;
+    if (hash.startsWith('#node=')) {
+      const [st, nd] = decodeURIComponent(hash.slice(6)).split('/');
+      if (st && nd) return navigateToNode(st, nd);
     }
+    if (hash.startsWith('#stage=')) {
+      const st = decodeURIComponent(hash.slice(7));
+      if (state.workspace.stages.some((s) => s.id === st)) return navigateToStage(st);
+    }
+    if (hash.startsWith('#view=')) {
+      const v = decodeURIComponent(hash.slice(6));
+      const allowed = IS_PUBLIC_READER
+        ? ['global-dag', 'fsrs', 'drills', 'overview', 'library', 'papers', 'github', 'roadmap']
+        : ['global-dag', 'fsrs', 'drills', 'overview', 'library', 'inbox', 'progress', 'papers', 'github', 'roadmap', 'publish'];
+      if (allowed.includes(v)) {
+        return navigateToUtility(v);
+      }
+    }
+    return navigateToUtility('global-dag');
+  };
+
+  if (!IS_STATIC) {
+    // Single pre-compressed HTTP round-trip instead of 4 sequential/parallel API calls
+    const bundle = await api('/api/bootstrap');
+    state.workspace = bundle.workspace;
+    state.glossary = Array.isArray(bundle.glossary?.terms) ? bundle.glossary.terms : [];
+    state.repoAbsorptions = Array.isArray(bundle.repos?.repos) ? bundle.repos.repos : [];
+    state.fsrsCards = Array.isArray(bundle.fsrsCards) ? bundle.fsrsCards : [];
+    state.fsrsState = bundle.fsrs || bundle.workspace?.fsrs || { cards: {}, reviewedToday: 0, lastDay: '' };
+    state.drillStats = bundle.workspace?.drillStats || { total: 0, correct: 0, streak: 0, bestStreak: 0, byCategory: {} };
+    renderSidebar();
+    await renderInitialRoute();
+    return;
   }
-  navigateToUtility('global-dag');
+
+  // Static mode: render immediately once workspace.json arrives with ZERO bandwidth contention from 134KB fsrs-cards.json
+  const ov = readStaticOverrides();
+  state.fsrsState = ov.fsrs || { cards: {}, reviewedToday: 0, lastDay: '' };
+  state.drillStats = ov.drillStats || { total: 0, correct: 0, streak: 0, bestStreak: 0, byCategory: {} };
+
+  state.workspace = await fetchWorkspace();
+  renderSidebar();
+  await renderInitialRoute();
+
+  // Defer secondary bundles + SW registration until after initial DAG / view paint
+  const warmSecondary = () => {
+    ensureStaticSecondaryLoaded().catch(() => {});
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {});
+    }
+  };
+  if ('requestIdleCallback' in window) requestIdleCallback(warmSecondary, { timeout: 1200 });
+  else setTimeout(warmSecondary, 120);
 }
 
 boot().catch((err) => {

@@ -259,3 +259,42 @@ def generate_text(
             tokens.append(next_id)
 
     return "".join(itos[i] for i in tokens)
+
+
+def train_bpe_lm(tokenizer, model_type, train_text, valid_text, prompt, *,
+                 steps=30, seq_len=12, max_new_tokens=6):
+    """Train and evaluate a small causal LM using the preceding lessons' components."""
+    if steps < 1 or seq_len < 1 or max_new_tokens < 0:
+        raise ValueError("Invalid training or generation length")
+    tokenizer.train(train_text, vocab_size=264)
+    train_ids = torch.tensor(tokenizer.encode(train_text), dtype=torch.long)
+    valid_ids = torch.tensor(tokenizer.encode(valid_text), dtype=torch.long)
+    generated = tokenizer.encode(prompt)
+    if len(train_ids) <= seq_len or len(valid_ids) < 2 or not generated:
+        raise ValueError("Need a training window, a validation target, and a prompt")
+    model = model_type(vocab_size=len(tokenizer.vocab), d_model=24, n_layers=1,
+                       n_heads=4, n_kv_heads=2, max_seq_len=seq_len)
+    optimizer = torch.optim.AdamW(model.parameters(), lr=0.005)
+    losses = []
+    for _ in range(steps):
+        starts = torch.randint(len(train_ids) - seq_len, (4,))
+        indices = starts[:, None] + torch.arange(seq_len)
+        logits = model(train_ids[indices])
+        loss = F.cross_entropy(logits.flatten(0, 1), train_ids[indices + 1].flatten())
+        optimizer.zero_grad()
+        loss.backward()
+        optimizer.step()
+        losses.append(loss.item())
+
+    model.eval()
+    with torch.inference_mode():
+        total_nll = 0.0
+        for start in range(0, len(valid_ids) - 1, seq_len):
+            window = valid_ids[start:start + seq_len + 1]
+            logits = model(window[:-1].unsqueeze(0))[0]
+            total_nll += F.cross_entropy(logits, window[1:], reduction="sum").item()
+        for _ in range(max_new_tokens):
+            context = torch.tensor(generated[-seq_len:]).unsqueeze(0)
+            generated.append(sample_next_token(model(context)[0, -1], temperature=0.0))
+    return {"model": model, "train_losses": losses, "validation_loss": total_nll / (len(valid_ids) - 1),
+            "generated_ids": generated, "text": tokenizer.decode(generated)}

@@ -114,7 +114,7 @@ class EvalHarness:
         n_tasks = len(tasks)
         p_at_1 = sum(pass_at_k(k_trials, sum(x.passed for x in xs), 1) for xs in by_task.values()) / n_tasks
         p_at_k = sum(pass_at_k(k_trials, sum(x.passed for x in xs), k_trials) for xs in by_task.values()) / n_tasks
-        p_pow_k = sum(pass_pow_k(k_trials, sum(x.passed for x in xs), k_trials) for xs in by_task.values()) / n_tasks
+        p_pow_k = sum(pass_pow_k(k_trials, sum(x.passed for x in xs), k_trials, exact_hypergeom=True) for xs in by_task.values()) / n_tasks
         sec_violations = sum(
             1
             for t in tasks

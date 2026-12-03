@@ -29,11 +29,11 @@ def pass_at_k(n: int, c: int, k: int) -> float:
     return 1.0 if n - c < k else 1.0 - math.comb(n - c, k) / math.comb(n, k)
 
 def pass_pow_k(n: int, c: int, k: int) -> float:
-    return (c / n) ** k
+    return math.comb(c, k) / math.comb(n, k) if c >= k else 0.0
 
 base_pow3 = pass_pow_k(n=3, c=3, k=3) * 100   # 基线: 3/3 全稳 = 100%
 cand_at3  = pass_at_k(n=3, c=2, k=3) * 100    # 候选: 2/3 成功 -> pass@3 仍是 100%!
-cand_pow3 = pass_pow_k(n=3, c=2, k=3) * 100   # 但连稳 3 次 pass^3 暴跌到 29.6%!
+cand_pow3 = pass_pow_k(n=3, c=2, k=3) * 100   # 3 次中只有 2 次成功，有限样本 pass^3 为 0%。
 blocked = (base_pow3 - cand_pow3) > 5.0
 print(f"候选 pass@3={cand_at3:.1f}% (看起来很美) vs pass^3={cand_pow3:.1f}% -> CI阻断={blocked}")
 ```
@@ -77,6 +77,8 @@ $$\text{pass}@k = \mathbb{E}_{\text{tasks}}\left[1 - \frac{\binom{n-c}{k}}{\bino
 2. **`pass^k`（生产可靠性，衡量“稳不稳定”）**：连续 $k$ 次独立执行**全部成功**的概率（由 $\tau$-bench 提出；若以单次成功概率 $p = c/n$ 估算或用无放回超几何估计）：
 
 $$\text{pass}^k = \mathbb{E}_{\text{tasks}}\left[\left(\frac{c}{n}\right)^k\right] \qquad \text{（有限采样严格版：}\frac{\binom{c}{k}}{\binom{n}{k}}\text{）}$$
+
+报表采用有限样本组合数。将观测比例代入独立试验模型是另一种估计。例如 c=2、n=k=3 时后者得到 29.6%，同批样本按组合数计算为 0%。
 
 > **如何读懂这组数字？** 假设单次成功率 $p = 0.75$，则尝试 3 次至少成一次的 $\text{pass}@3 = 1 - 0.25^3 \approx 98.4\%$（看起来极强），但连续 3 次全稳的 $\text{pass}^3 = 0.75^3 \approx 42.2\%$（生产完全不可用！）。当你的系统出现 **高 `pass@3`、低 `pass^3`** 时，说明模型本身具备解题能力，症结在**方差过大**——通常应从收紧工具 Schema、降低采样温度、消除上下文波动或加确定性中间校验入手，而不是盲目换更大模型。
 
@@ -151,8 +153,8 @@ def comb_pass_at_k(n: int, c: int, k: int) -> float:
 
 
 def pass_pow_k(n: int, c: int, k: int) -> float:
-    """生产可靠性指标 pass^k：(c/n)^k（要求连续 k 次全稳定成功）。"""
-    return (c / n) ** k if n > 0 else 0.0
+    """τ-bench 有限样本指标：无放回选取 k 次，全部成功的组合占比。"""
+    return math.comb(c, k) / math.comb(n, k) if c >= k else 0.0
 
 
 def percentile(vals: list[float], p: float) -> float:

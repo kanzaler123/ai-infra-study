@@ -156,3 +156,9 @@ def generate_text(
     """
     # TODO(Kata): Crop context to model.block_size, call sample_next_token iteratively, decode string
     raise NotImplementedError("Implement generate_text in exercise.py")
+
+
+def train_bpe_lm(tokenizer, model_type, train_text, valid_text, prompt, *,
+                 steps=30, seq_len=12, max_new_tokens=6):
+    """Fit BPE on train_text, train model_type, score valid_text, then decode a continuation."""
+    raise NotImplementedError("Complete the BPE and modern Transformer capstone")

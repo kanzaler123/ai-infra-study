@@ -19,7 +19,7 @@ deliverable: 单卡实测有无 KV Cache 的逐 Token 延迟与显存曲线，�
 ## 0. 5 分钟零基础直觉（生活类比 + 极简可跑玩具）
 
 - **一句话人话本质**：大模型回答问题分两半——先一口气读完你的整篇提问并记好笔记（Prefill），再边翻笔记边一个字一个字往外蹦（Decode），而这本越写越厚的笔记就是 KV Cache。
-- **生活类比**：假设你要续写一本已经写了 10,000 字的小说。如果**不记人物关系笔记（无 KV Cache）**，每写下第 10,001 个字都要把前 10,000 字从头重读一遍，写 1,000 个新字就要重读上千万字；如果把读过的每一页都做成**摘要卡片（KV Cache）**摆在桌上，写新字时只需翻一眼卡片就能落笔——速度从“平方级慢”变成“线性快”，但代价是桌子（显存）很快会被成千上万张卡片堆满！
+- **生活类比**：每个历史词元都有保存 K/V 的卡片。生成下一词时直接读取已有卡片，仍须将新查询与历史键比较。长度为 S 时这一步要算 S 个注意力分数，从 1 累加到 N 步要算 N(N+1)/2 个。
 - **16 行零依赖可跑玩具**（直观对比无缓存 $O(S^2)$ 重算 vs KV Cache 增量步数与显存账本）：
 
 ```python
@@ -27,7 +27,7 @@ deliverable: 单卡实测有无 KV Cache 的逐 Token 延迟与显存曲线，�
 gen_tokens = 500
 no_cache_work = sum(t * t for t in range(1, gen_tokens + 1))  # 每步全重算注意力
 kv_cache_work = sum(t for t in range(1, gen_tokens + 1))      # 每步只算新字对历史
-print(f"生成 {gen_tokens} 字注意力计算量: 无缓存={no_cache_work:,} vs KV Cache={kv_cache_work:,} (省 {no_cache_work/kv_cache_work:.0f}x!)")
+print(f"生成 {gen_tokens} 步注意力分数位置计数: 无缓存={no_cache_work:,} vs KV Cache={kv_cache_work:,} (位置数比 {no_cache_work/kv_cache_work:.0f}，耗时需实测)")
 
 # 2. 显存账本：Llama-3-8B (32层, 8个KV头, 128维, BF16占2字节) 在 32K 上下文下的单请求笔记体积
 L, n_kv, d_head, S, b = 32, 8, 128, 32768, 2
@@ -42,7 +42,7 @@ print(f"Llama-3-8B @ 32K 单请求 KV Cache = {kv_gib:.2f} GiB (8 个并发用�
 
 ## 1. 为什么必须解决它？（第一性原理与真实痛点）
 
-在没有 KV Cache 时，每生成第 $t$ 个新 Token，Transformer 都要把前缀全部 $t$ 个 Token 重新过一遍全部网络层，生成 $N$ 个 Token 的总计算量呈 $O(N^2)$ 爆炸。引入 **KV Cache** 后，历史 Token 的 Key/Value 投影向量被缓存在 HBM 中，每步只需对最新的 1 个 Token 做投影并与缓存做注意力计算，单步计算量降至常数级线性层 + $O(S)$ 注意力。
+在没有 KV Cache 时，每生成第 $t$ 个新 Token，Transformer 都要把前缀全部 $t$ 个 Token 重新过一遍全部网络层，固定初始前缀，生成 $N$ 个词元时，线性投影累计处理 $O(N^2)$ 个位置，全注意力累计计算 $O(N^3)$ 个分数。引入 **KV Cache** 后，历史 Token 的 Key/Value 投影向量被缓存在 HBM 中，每步只需对最新的 1 个 Token 做投影并与缓存做注意力计算，单步计算量降至常数级线性层 + $O(S)$ 注意力。
 
 但这个以空间换时间的交易立刻催生了两大硬件级痛点：
 1. **容量墙（KV Cache 吞噬显存）**：以 MHA 架构的 7B–8B 模型为例，在 32K 上下文下，单条请求的 KV Cache 就高达 **16 GiB**——比模型权重本身还大！显存很快被几条并发请求吃光，导致并发上不去。
@@ -298,7 +298,7 @@ if __name__ == "__main__":
 ### Lab 1：验证有/无 KV Cache 的时间与显存曲线
 1. 在 `./labs/kv_cache_bench.py` 运行第 3.2 节脚本（可选 Qwen2.5-1.5B 或 3B），将 `steps` 拉长到 512，把 `step_ms` 画出折线图。
 2. **预期观测结果**：
-   - `use_cache=False`：单步耗时随步数呈**线性上升**（累计总耗时呈 $O(N^2)$ 抛物线），512 步总耗时高出 5×–15×；
+   - `use_cache=False`：每步重算前缀。分别测单步与累计耗时，记录随前缀长度的变化；
    - `use_cache=True`：除第 1 步（TTFT）稍高外，后续每步耗时几乎是一条平坦水平线（仅因读取渐长的 KV Cache 略有微弱上升）。
 3. **常见坑点**：HuggingFace 原生循环在开启 `use_cache=True` 时，由于纯 Python Eager 调度开销，小模型（0.5B/1.5B）实测速度往往远低于理论带宽极限（这是 CPU Launch-bound，后续 `vllm-sglang-lab` 用 CUDA Graph 解决）。
 

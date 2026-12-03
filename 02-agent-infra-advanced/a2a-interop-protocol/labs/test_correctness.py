@@ -164,7 +164,7 @@ class TestA2AInteropProtocol(unittest.TestCase):
 
         # Turn 3: late retry or cancel against completed task -> JSON-RPC -32002 error
         r_late = srv.handle_request(
-            {"jsonrpc": "2.0", "id": 3, "method": "tasks/cancel", "params": {"taskId": "job-100"}}
+            {"jsonrpc": "2.0", "id": 3, "method": "tasks/cancel", "params": {"id": "job-100"}}
         )
         self.assertEqual(r_late["error"]["code"], -32002)
 
@@ -173,7 +173,7 @@ class TestA2AInteropProtocol(unittest.TestCase):
         self.assertEqual(srv.handle_request({"jsonrpc": "1.0", "id": 1, "method": "tasks/get"})["error"]["code"], -32600)
         self.assertEqual(srv.handle_request({"jsonrpc": "2.0", "id": 2, "method": "unknown/op"})["error"]["code"], -32601)
         self.assertEqual(
-            srv.handle_request({"jsonrpc": "2.0", "id": 3, "method": "tasks/get", "params": {"taskId": "missing"}})[
+            srv.handle_request({"jsonrpc": "2.0", "id": 3, "method": "tasks/get", "params": {"id": "missing"}})[
                 "error"
             ]["code"],
             -32001,
@@ -188,7 +188,7 @@ class TestA2AInteropProtocol(unittest.TestCase):
                 "params": {"taskId": "job-c", "contextId": "c", "message": {"role": "user", "parts": []}},
             }
         )
-        rc = srv.handle_request({"jsonrpc": "2.0", "id": 5, "method": "tasks/cancel", "params": {"taskId": "job-c"}})
+        rc = srv.handle_request({"jsonrpc": "2.0", "id": 5, "method": "tasks/cancel", "params": {"id": "job-c"}})
         self.assertEqual(rc["result"]["status"]["state"], "canceled")
         ext = srv.handle_request({"jsonrpc": "2.0", "id": 6, "method": "agent/authenticatedExtendedCard"})
         self.assertEqual(ext["result"]["name"], "ZetaInvoiceAgent")

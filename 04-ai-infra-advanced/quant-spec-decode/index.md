@@ -257,8 +257,8 @@ if __name__ == "__main__":
    - 权重每参数字节 $b_w$ 从 $2\text{ B}$ 压至 $0.5\text{ B}$（含 Group-128 Scale 共 $0.5156\text{ B}$），但计算单元依然是 $1\times$ FP16 Tensor Core，且叠加了寄存器解包反量化开销 $\delta_{\text{deq}}$。因此 **W4A16 的反量化收益拐点（Break-Even Batch Size $B^*$）** 为：
      $$B^*_{\text{W4A16}} \approx \frac{\text{Peak}_{\text{FP16}}}{\text{BW}_{\text{HBM}}} \cdot \frac{b_{w,\text{INT4}}}{b_{w,\text{BF16}}} \cdot \frac{1}{1 + \delta_{\text{deq}}} \approx \frac{1}{4} T^*_{\text{BF16}}$$
    - **定量解读（MIT 6.5940 核心结论）**：在 H100 上 $B^*_{\text{W4A16}} \approx 60\text{–}74$（RTX 4090 上约 $40\text{–}60$）。当在线并发 $B \ll B^*$ 时，W4A16 享受近 **$2.5\times \sim 3.5\times$ 带宽红利**；一旦 $B$ 跨过 $B^*$ 进入 Compute-bound 平台，W4A16 撞上 FP16 算力顶棚却还要多付反量化指令，被 BF16 追平甚至反超！
-2. **W8A8 / 原生 FP8 量化（SmoothQuant / Hopper FP8）—— 内存带宽减半 + 算力顶棚翻倍 $2\times$**：
-   - 同时砍掉 50% 权重字节 **并解锁 $2\times$ 峰值的 INT8 / FP8 Tensor Core**，Roofline 拐点位置几乎不变，却让整条斜坡和水平顶棚全线抬升近 $2\times$——因此无论小 Batch Decode、高并发 Decode 还是长文本 Prefill 都能稳定提速 **$1.5\times \sim 1.9\times$**！
+2. **W8A8 / 原生 FP8 的权重流量与计算吞吐**
+   - 相对 16 位格式，每个 8 位权重的原始存储从 2 字节降为 1 字节，实际传输还包括缩放参数和其他张量。硬件额定显存带宽不变。支持相应指令的设备可能提高计算吞吐。分别测小批解码、大批解码和预填充的延迟、吞吐及任务质量，再报告加速。
 3. **投机解码（Draft / EAGLE-3）—— 横向向右推送算术强度**：
    - 在线并发为 $B$ 时，通过一次权重读取并行验证 $B(\gamma+1)$ 个位置（或树验证的 $B \cdot N_{\text{tree}}$ 个节点），直接把工作点沿横轴右推 $(\gamma+1)\times$ 去吃掉原本闲置的 Tensor Core 算力！
    - **两者叠加与共有的大 Batch 失效边界**：W4A16 与投机解码叠加时须特别警惕——因为 W4A16 已把拐点左移到 $B^*_{\text{W4A16}} \approx 50$，若再叠加 $\gamma=5$（有效验证 Token 扩至 $6B$），哪怕 $B=10$ 就可能一脚踩进 Compute-bound！因此在高并发生产集群中，黄金搭配是 **FP8 W8A8 + 自适应动态投机长度 $\gamma(B)$**（且投机验证阶段天然可与下游 [constrained-decoding](../../05-capstone-and-internship/constrained-decoding/index.md) 的文法掩码预校验结合）。

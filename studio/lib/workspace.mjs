@@ -5,6 +5,99 @@ import { marked } from 'marked';
 import katex from 'katex';
 import hljs from 'highlight.js';
 
+const ZH_COLLATOR = new Intl.Collator('zh-CN');
+
+// Bounded LRU helper (O(1) get/set using JS Map insertion order)
+class BoundedCache {
+  constructor(maxSize) {
+    this.maxSize = maxSize;
+    this.map = new Map();
+  }
+  get(key) {
+    const val = this.map.get(key);
+    if (val === undefined) return undefined;
+    this.map.delete(key);
+    this.map.set(key, val);
+    return val;
+  }
+  set(key, val) {
+    if (this.map.has(key)) this.map.delete(key);
+    else if (this.map.size >= this.maxSize) {
+      const oldest = this.map.keys().next().value;
+      this.map.delete(oldest);
+    }
+    this.map.set(key, val);
+    return val;
+  }
+  clear() {
+    this.map.clear();
+  }
+}
+
+const KATEX_CACHE = new BoundedCache(8192);
+const HLJS_CACHE = new BoundedCache(2048);
+const RENDER_MD_CACHE = new BoundedCache(256);
+const RENDER_CODE_CACHE = new BoundedCache(512);
+
+const FM_REGEX = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/;
+
+export function parseFrontmatterFast(raw) {
+  const str = String(raw || '');
+  if (!str.startsWith('---')) {
+    return { data: {}, content: str };
+  }
+  const m = FM_REGEX.exec(str);
+  if (!m) {
+    try {
+      const p = matter(str, {});
+      return { data: p.data || {}, content: p.content };
+    } catch {
+      return { data: {}, content: str };
+    }
+  }
+  try {
+    // Only pass the tiny YAML header slice to gray-matter (avoids scanning 50KB body & avoids matter.cache leak)
+    const headerOnly = str.slice(0, m[0].length);
+    const p = matter(headerOnly, {});
+    return { data: p.data || {}, content: str.slice(m[0].length) };
+  } catch {
+    return { data: {}, content: str };
+  }
+}
+
+function renderKatexMemo(expr, displayMode) {
+  const trimmed = expr.trim();
+  const key = (displayMode ? 'D:' : 'I:') + trimmed;
+  let cached = KATEX_CACHE.get(key);
+  if (cached !== undefined) return cached;
+  cached = katex.renderToString(trimmed, {
+    displayMode,
+    throwOnError: false,
+    strict: false,
+  });
+  return KATEX_CACHE.set(key, cached);
+}
+
+function highlightCodeMemo(codeText, language) {
+  if (!language) return escapeHtml(codeText);
+  const key = `${language}\0${codeText}`;
+  let cached = HLJS_CACHE.get(key);
+  if (cached !== undefined) return cached;
+  if (hljs.getLanguage(language)) {
+    cached = hljs.highlight(codeText, { language }).value;
+  } else {
+    cached = hljs.highlightAuto(codeText).value;
+  }
+  return HLJS_CACHE.set(key, cached);
+}
+
+export function clearRenderCaches() {
+  KATEX_CACHE.clear();
+  HLJS_CACHE.clear();
+  RENDER_MD_CACHE.clear();
+  RENDER_CODE_CACHE.clear();
+}
+
 export const STAGES = [
   {
     id: '00a-zero-foundations',
@@ -466,11 +559,18 @@ function resolveRelativeMdHref(workspaceRoot, href, baseFilePath) {
 }
 
 export function renderMarkdown(workspaceRoot, markdown, { filePath = '', isPaperTable = false } = {}) {
+  const rawMd = String(markdown || '');
+  const cacheKey = `${isPaperTable ? '1' : '0'}\0${workspaceRoot}\0${filePath}`;
+  const cachedEntry = RENDER_MD_CACHE.get(cacheKey);
+  if (cachedEntry && cachedEntry.raw === rawMd) {
+    return cachedEntry.html;
+  }
+
   const codeBlocks = [];
   const inlineCodes = [];
   const mathBlocks = [];
 
-  let text = String(markdown || '').replace(/(^|\n)(```[\s\S]*?\n```(?=\n|$))/g, (m, lead, block) => {
+  let text = rawMd.replace(/(^|\n)(```[\s\S]*?\n```(?=\n|$))/g, (m, lead, block) => {
     const token = `@@STUDIO_FENCE_${codeBlocks.length}@@`;
     codeBlocks.push(block);
     return `${lead}${token}`;
@@ -482,30 +582,28 @@ export function renderMarkdown(workspaceRoot, markdown, { filePath = '', isPaper
     return token;
   });
 
-  text = text.replace(/\$\$([\s\S]+?)\$\$/g, (_, expr) => {
-    const token = `@@STUDIO_MATH_${mathBlocks.length}@@`;
-    const html = `<div class="math-block">${katex.renderToString(expr.trim(), {
-      displayMode: true,
-      throwOnError: false,
-      strict: false,
-    })}</div>`;
-    mathBlocks.push(html);
-    return `\n\n${token}\n\n`;
-  });
-
-  text = text.replace(/(?<!\\)\$(?!\s)([^\n$`]+?)(?<!\s)(?<!\\)\$/g, (_, expr) => {
-    const token = `@@STUDIO_MATH_${mathBlocks.length}@@`;
-    const html = katex.renderToString(expr.trim(), {
-      displayMode: false,
-      throwOnError: false,
-      strict: false,
+  if (text.includes('$')) {
+    text = text.replace(/\$\$([\s\S]+?)\$\$/g, (_, expr) => {
+      const token = `@@STUDIO_MATH_${mathBlocks.length}@@`;
+      const html = `<div class="math-block">${renderKatexMemo(expr, true)}</div>`;
+      mathBlocks.push(html);
+      return `\n\n${token}\n\n`;
     });
-    mathBlocks.push(html);
-    return token;
-  });
 
-  text = text.replace(/@@STUDIO_ICODE_(\d+)@@/g, (_, idx) => inlineCodes[Number(idx)]);
-  text = text.replace(/@@STUDIO_FENCE_(\d+)@@/g, (_, idx) => codeBlocks[Number(idx)]);
+    text = text.replace(/(?<!\\)\$(?!\s)([^\n$`]+?)(?<!\s)(?<!\\)\$/g, (_, expr) => {
+      const token = `@@STUDIO_MATH_${mathBlocks.length}@@`;
+      const html = renderKatexMemo(expr, false);
+      mathBlocks.push(html);
+      return token;
+    });
+  }
+
+  if (inlineCodes.length > 0) {
+    text = text.replace(/@@STUDIO_ICODE_(\d+)@@/g, (_, idx) => inlineCodes[Number(idx)]);
+  }
+  if (codeBlocks.length > 0) {
+    text = text.replace(/@@STUDIO_FENCE_(\d+)@@/g, (_, idx) => codeBlocks[Number(idx)]);
+  }
 
   const renderer = new marked.Renderer();
   renderer.code = ({ text: codeText, lang }) => {
@@ -513,15 +611,8 @@ export function renderMarkdown(workspaceRoot, markdown, { filePath = '', isPaper
     if (language === 'mermaid') {
       return `<div class="mermaid-card"><div class="mermaid">${escapeHtml(codeText)}</div></div>`;
     }
-    let highlighted;
     const displayLang = language || 'text';
-    if (language && hljs.getLanguage(language)) {
-      highlighted = hljs.highlight(codeText, { language }).value;
-    } else if (!language) {
-      highlighted = escapeHtml(codeText);
-    } else {
-      highlighted = hljs.highlightAuto(codeText).value;
-    }
+    const highlighted = highlightCodeMemo(codeText, language);
     return `<div class="code-card"><div class="code-card__head"><span class="code-card__lang">${escapeHtml(
       displayLang
     )}</span><button type="button" class="code-copy-btn" data-copy-code>复制</button></div><pre><code class="hljs language-${escapeHtml(
@@ -558,17 +649,23 @@ export function renderMarkdown(workspaceRoot, markdown, { filePath = '', isPaper
   };
 
   let html = marked.parse(text, { gfm: true, breaks: false, renderer });
-  html = html.replace(/<table>([\s\S]*?)<\/table>/gi, '<div class="table-wrap"><table>$1</table></div>');
-  html = html.replace(/<p>\s*@@STUDIO_MATH_(\d+)@@\s*<\/p>/g, (_, idx) => mathBlocks[Number(idx)]);
-  html = html.replace(/@@STUDIO_MATH_(\d+)@@/g, (_, idx) => mathBlocks[Number(idx)]);
+  if (html.includes('<table')) {
+    html = html.replace(/<table>([\s\S]*?)<\/table>/gi, '<div class="table-wrap"><table>$1</table></div>');
+  }
+  if (mathBlocks.length > 0) {
+    html = html.replace(/<p>\s*@@STUDIO_MATH_(\d+)@@\s*<\/p>/g, (_, idx) => mathBlocks[Number(idx)]);
+    html = html.replace(/@@STUDIO_MATH_(\d+)@@/g, (_, idx) => mathBlocks[Number(idx)]);
+  }
 
-  let taskIdx = 0;
-  html = html.replace(/<input([^>]*type="checkbox"[^>]*)>/gi, (tag, attrs) => {
-    const cleanedAttrs = attrs.replace(/\sdisabled(?:="")?/gi, '');
-    const out = `<input class="studio-task-checkbox" data-checkbox-index="${taskIdx}"${cleanedAttrs}>`;
-    taskIdx += 1;
-    return out;
-  });
+  if (html.includes('type="checkbox"')) {
+    let taskIdx = 0;
+    html = html.replace(/<input([^>]*type="checkbox"[^>]*)>/gi, (tag, attrs) => {
+      const cleanedAttrs = attrs.replace(/\sdisabled(?:="")?/gi, '');
+      const out = `<input class="studio-task-checkbox" data-checkbox-index="${taskIdx}"${cleanedAttrs}>`;
+      taskIdx += 1;
+      return out;
+    });
+  }
 
   if (isPaperTable) {
     let paperIdx = 0;
@@ -630,6 +727,7 @@ export function renderMarkdown(workspaceRoot, markdown, { filePath = '', isPaper
     html = parts.join('\n');
   }
 
+  RENDER_MD_CACHE.set(cacheKey, { raw: rawMd, html });
   return html;
 }
 
@@ -666,9 +764,8 @@ export function estimateReadingTime(markdown) {
   return { l0Min, l1Min, l2Min, l3Min };
 }
 
-function readNodeLabStatus(nodeDir) {
+export function readNodeLabStatus(nodeDir) {
   const statusPath = path.join(nodeDir, 'labs', '.lab-status.json');
-  if (!fs.existsSync(statusPath)) return null;
   try {
     const parsed = JSON.parse(fs.readFileSync(statusPath, 'utf8'));
     if (typeof parsed.passed === 'number' && typeof parsed.total === 'number') {
@@ -684,7 +781,7 @@ function readNodeLabStatus(nodeDir) {
       };
     }
   } catch {
-    // ignore malformed status file
+    // missing or malformed status file
   }
   return null;
 }
@@ -772,16 +869,20 @@ export function computeNodeMastery(node, { quizPassedIndices = [], labManualVeri
 }
 
 export function renderCodeFile(content, filePath) {
+  const cached = RENDER_CODE_CACHE.get(filePath);
+  if (cached && cached.raw === content) return cached.html;
   const ext = path.extname(filePath).toLowerCase();
   const lang = EXT_TO_LANG[ext] || 'plaintext';
   const highlighted = hljs.getLanguage(lang)
-    ? hljs.highlight(content, { language: lang }).value
+    ? highlightCodeMemo(content, lang)
     : escapeHtml(content);
-  return `<div class="code-card code-card--full"><div class="code-card__head"><span class="code-card__lang">${escapeHtml(
+  const html = `<div class="code-card code-card--full"><div class="code-card__head"><span class="code-card__lang">${escapeHtml(
     path.basename(filePath)
   )} · ${escapeHtml(lang)}</span><button type="button" class="code-copy-btn" data-copy-code>复制全部</button></div><pre><code class="hljs language-${escapeHtml(
     lang
   )}">${highlighted}</code></pre></div>`;
+  RENDER_CODE_CACHE.set(filePath, { raw: content, html });
+  return html;
 }
 
 export function countCheckboxes(markdown) {
@@ -822,42 +923,250 @@ function extractTitle(content, fallback) {
   return m ? m[1].replace(/[*_`]/g, '').trim() : fallback;
 }
 
-function listDirFiles(workspaceRoot, dirPath, { onlyMarkdown = false, excludeNames = [] } = {}) {
-  if (!fs.existsSync(dirPath)) return [];
+export function listDirFiles(workspaceRoot, dirPath, { onlyMarkdown = false, excludeNames = [], metaCache = null } = {}) {
+  let entries;
+  try {
+    entries = fs.readdirSync(dirPath, { withFileTypes: true });
+  } catch {
+    return [];
+  }
   const excluded = new Set(['.gitkeep', '.DS_Store', ...excludeNames]);
-  return fs
-    .readdirSync(dirPath, { withFileTypes: true })
-    .filter((entry) => {
-      if (!entry.isFile()) return false;
-      if (excluded.has(entry.name) || entry.name.startsWith('.')) return false;
-      if (onlyMarkdown && !entry.name.toLowerCase().endsWith('.md')) return false;
-      return true;
-    })
-    .sort((a, b) => a.name.localeCompare(b.name, 'zh-CN'))
-    .map((entry) => {
-      const fullPath = path.join(dirPath, entry.name);
-      const stat = fs.statSync(fullPath);
+  const filtered = [];
+  for (const entry of entries) {
+    if (!entry.isFile()) continue;
+    if (excluded.has(entry.name) || entry.name.startsWith('.')) continue;
+    if (onlyMarkdown && !entry.name.toLowerCase().endsWith('.md')) continue;
+    filtered.push(entry);
+  }
+  filtered.sort((a, b) => ZH_COLLATOR.compare(a.name, b.name));
+  return filtered.map((entry) => {
+    const fullPath = path.join(dirPath, entry.name);
+    const stat = fs.statSync(fullPath);
+    const rel = path.relative(workspaceRoot, fullPath).replace(/\\/g, '/');
+    const isMd = entry.name.toLowerCase().endsWith('.md');
+    let title = entry.name.replace(/\.md$/i, '');
+    if (isMd) {
+      const cacheEntry = metaCache && metaCache[rel];
+      if (cacheEntry && cacheEntry.mtimeMs === stat.mtimeMs && cacheEntry.size === stat.size && typeof cacheEntry.title === 'string') {
+        title = cacheEntry.title;
+      } else {
+        const raw = fs.readFileSync(fullPath, 'utf8');
+        const parsed = parseFrontmatterFast(raw);
+        title = parsed.data?.title || extractTitle(parsed.content, title);
+        if (metaCache) {
+          metaCache[rel] = { mtimeMs: stat.mtimeMs, size: stat.size, title };
+        }
+      }
+    }
+    return {
+      name: entry.name,
+      title,
+      path: rel,
+      size: stat.size,
+      mtime: stat.mtime.toISOString(),
+      ext: path.extname(entry.name).toLowerCase(),
+    };
+  });
+}
+
+export function extractQuizCardsFromRaw(raw) {
+  const sec7Idx = raw.search(/^##\s+7\./m);
+  if (sec7Idx === -1) return [];
+  const sec7 = raw.slice(sec7Idx);
+  const qRe = /(?:^|\n)\d+\.\s+\*\*([\s\S]*?)\*\*\s*\r?\n+[\s\S]*?<details[^>]*>\s*<summary>[\s\S]*?<\/summary>([\s\S]*?)<\/details>/gi;
+  const items = [];
+  let m;
+  let idx = 0;
+  while ((m = qRe.exec(sec7)) !== null) {
+    const front = m[1].replace(/\s+/g, ' ').trim();
+    const back = m[2].replace(/\r\n/g, '\n').trim();
+    if (front && back) {
+      items.push({ idx, front, back });
+    }
+    idx += 1;
+  }
+  return items;
+}
+
+export function analyzeNodeIndexRaw(raw) {
+  const parsed = parseFrontmatterFast(raw);
+  const fm = parsed.data || {};
+  const body = parsed.content;
+
+  // Single-pass checkbox count & map over body and raw (note: exportProgressSnapshot scans raw, countCheckboxes scans body;
+  // frontmatter contains no checkbox lines so they are identical, verified against golden snapshots)
+  const checkboxMap = {};
+  let total = 0;
+  let checked = 0;
+  let inFence = false;
+  for (const line of body.split(/\r?\n/)) {
+    if (/^\s*```/.test(line)) {
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence) continue;
+    const m = line.match(/^\s*[-*]\s+\[([ xX])\]\s+/);
+    if (m) {
+      const isChecked = m[1].toLowerCase() === 'x';
+      checkboxMap[String(total)] = isChecked;
+      total += 1;
+      if (isChecked) checked += 1;
+    }
+  }
+
+  const hasL0 = /^##\s+0\./m.test(body);
+  const quizCount = countQuizDetails(body);
+  const estTime = estimateReadingTime(body);
+  const quizCardsRaw = extractQuizCardsFromRaw(raw);
+  const plainText = body
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/[#>*`|]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  return {
+    fm,
+    hasL0,
+    checklist: { total, checked },
+    checkboxMap,
+    quizCount,
+    quizCardsRaw,
+    estTime,
+    plainText,
+  };
+}
+
+export function buildNodeEntryFromDisk(workspaceRoot, stageMeta, dirName, { metaCache = null } = {}) {
+  const stageDir = path.join(workspaceRoot, stageMeta.id);
+  const nodeDir = path.join(stageDir, dirName);
+  const indexPath = path.join(nodeDir, 'index.md');
+  let stat;
+  try {
+    stat = fs.statSync(indexPath);
+    if (!stat.isFile()) return null;
+  } catch {
+    return null;
+  }
+
+  const indexRel = `${stageMeta.id}/${dirName}/index.md`;
+  let analysis;
+  const cached = metaCache && metaCache[indexRel];
+  if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size && cached.analysis) {
+    analysis = cached.analysis;
+  } else {
+    const raw = fs.readFileSync(indexPath, 'utf8');
+    analysis = analyzeNodeIndexRaw(raw);
+    if (metaCache) {
+      metaCache[indexRel] = { mtimeMs: stat.mtimeMs, size: stat.size, analysis };
+    }
+  }
+
+  const { fm, hasL0, checklist, checkboxMap, quizCount, quizCardsRaw, estTime, plainText } = analysis;
+  const id = String(fm.id || dirName).trim();
+  const rawStatus = VALID_STATUSES.has(fm.status) ? fm.status : 'todo';
+  const prereqs = Array.isArray(fm.prereqs)
+    ? [...new Set(fm.prereqs.map((p) => String(p).trim()).filter(Boolean))]
+    : [];
+  const crossPrereqs = Array.isArray(fm.crossPrereqs)
+    ? [...new Set(fm.crossPrereqs.map((p) => String(p).trim()).filter(Boolean))]
+    : [];
+
+  const notes = listDirFiles(workspaceRoot, path.join(nodeDir, 'notes'), { onlyMarkdown: true, metaCache });
+  const labsDir = path.join(nodeDir, 'labs');
+  let hasLabStatusFile = false;
+  let labs = [];
+  try {
+    const labEntries = fs.readdirSync(labsDir, { withFileTypes: true });
+    const filtered = [];
+    for (const entry of labEntries) {
+      if (!entry.isFile()) continue;
+      if (entry.name === '.lab-status.json') {
+        hasLabStatusFile = true;
+        continue;
+      }
+      if (entry.name === '.gitkeep' || entry.name === '.DS_Store' || entry.name.startsWith('.')) continue;
+      filtered.push(entry);
+    }
+    filtered.sort((a, b) => ZH_COLLATOR.compare(a.name, b.name));
+    labs = filtered.map((entry) => {
+      const fullPath = path.join(labsDir, entry.name);
+      const st = fs.statSync(fullPath);
       const rel = path.relative(workspaceRoot, fullPath).replace(/\\/g, '/');
       let title = entry.name.replace(/\.md$/i, '');
       if (entry.name.toLowerCase().endsWith('.md')) {
-        const raw = fs.readFileSync(fullPath, 'utf8');
-        const parsed = matter(raw);
-        title = parsed.data?.title || extractTitle(parsed.content, title);
+        const c = metaCache && metaCache[rel];
+        if (c && c.mtimeMs === st.mtimeMs && c.size === st.size && typeof c.title === 'string') {
+          title = c.title;
+        } else {
+          const r = fs.readFileSync(fullPath, 'utf8');
+          const p = parseFrontmatterFast(r);
+          title = p.data?.title || extractTitle(p.content, title);
+          if (metaCache) metaCache[rel] = { mtimeMs: st.mtimeMs, size: st.size, title };
+        }
       }
       return {
         name: entry.name,
         title,
         path: rel,
-        size: stat.size,
-        mtime: stat.mtime.toISOString(),
+        size: st.size,
+        mtime: st.mtime.toISOString(),
         ext: path.extname(entry.name).toLowerCase(),
       };
     });
+  } catch {
+    labs = [];
+  }
+  const labNames = new Set(labs.map((f) => f.name));
+  const hasAutoLab = labNames.has('test_correctness.py');
+  const hasExercise = labNames.has('exercise.py');
+  const hasSolution = labNames.has('solution.py');
+  const hasBugs = labNames.has('bugs.py');
+  const labStatus = hasLabStatusFile ? readNodeLabStatus(nodeDir) : null;
+  const widget = WIDGET_REGISTRY[id] || null;
+
+  const baseRecord = {
+    id,
+    stageId: stageMeta.id,
+    track: stageMeta.track,
+    dirName,
+    indexLabel: '00',
+    title: String(fm.title || id).trim(),
+    titleEn: String(fm.titleEn || fm.title || id).trim(),
+    stage: String(fm.stage || '核心层').trim(),
+    stageEn: String(fm.stageEn || fm.stage || 'Core').trim(),
+    stageOrder: Number(fm.stageOrder || 1),
+    order: Number(fm.order || 1),
+    prereqs,
+    crossPrereqs,
+    rawStatus,
+    deliverable: String(fm.deliverable || '').trim(),
+    indexPath: indexRel,
+    notes,
+    labs,
+    hasAutoLab,
+    hasExercise,
+    hasSolution,
+    hasBugs,
+    hasL0,
+    labStatus,
+    checklist,
+    quizCount,
+    estTime,
+    widget,
+  };
+
+  return {
+    baseRecord,
+    checkboxMap,
+    quizCardsRaw,
+    plainText,
+    indexMtimeMs: stat.mtimeMs,
+    indexSize: stat.size,
+  };
 }
 
-function buildStageData(workspaceRoot, stageMeta) {
-  const stageDir = path.join(workspaceRoot, stageMeta.id);
-  if (!fs.existsSync(stageDir)) {
+export function buildStageFromBaseRecords(stageMeta, baseRecords) {
+  if (!baseRecords || baseRecords.length === 0) {
     return {
       ...stageMeta,
       readmePath: `${stageMeta.id}/README.md`,
@@ -875,89 +1184,51 @@ function buildStageData(workspaceRoot, stageMeta) {
     };
   }
 
-  const nodeDirs = fs
-    .readdirSync(stageDir, { withFileTypes: true })
-    .filter((d) => d.isDirectory() && !d.name.startsWith('.') && !d.name.startsWith('_'))
-    .sort((a, b) => a.name.localeCompare(b.name));
-
   const rawNodes = [];
   const byId = new Map();
-
-  for (const dirEntry of nodeDirs) {
-    const nodeDir = path.join(stageDir, dirEntry.name);
-    const indexPath = path.join(nodeDir, 'index.md');
-    if (!fs.existsSync(indexPath)) continue;
-
-    const raw = fs.readFileSync(indexPath, 'utf8');
-    const parsed = matter(raw);
-    const fm = parsed.data || {};
-    const id = String(fm.id || dirEntry.name).trim();
-    const rawStatus = VALID_STATUSES.has(fm.status) ? fm.status : 'todo';
-    const prereqs = Array.isArray(fm.prereqs)
-      ? [...new Set(fm.prereqs.map((p) => String(p).trim()).filter(Boolean))]
-      : [];
-    const crossPrereqs = Array.isArray(fm.crossPrereqs)
-      ? [...new Set(fm.crossPrereqs.map((p) => String(p).trim()).filter(Boolean))]
-      : [];
-
-    const notes = listDirFiles(workspaceRoot, path.join(nodeDir, 'notes'), { onlyMarkdown: true });
-    const labsDir = path.join(nodeDir, 'labs');
-    const labs = listDirFiles(workspaceRoot, labsDir, { onlyMarkdown: false });
-    const labNames = new Set(labs.map((f) => f.name));
-    const hasAutoLab = labNames.has('test_correctness.py');
-    const hasExercise = labNames.has('exercise.py');
-    const hasSolution = labNames.has('solution.py');
-    const hasBugs = labNames.has('bugs.py');
-    const hasL0 = /^##\s+0\./m.test(parsed.content);
-    const checklist = countCheckboxes(parsed.content);
-    const quizCount = countQuizDetails(parsed.content);
-    const estTime = estimateReadingTime(parsed.content);
-    const labStatus = readNodeLabStatus(nodeDir);
-    const widget = WIDGET_REGISTRY[id] || null;
-
+  for (const base of baseRecords) {
     const record = {
-      id,
-      stageId: stageMeta.id,
-      track: stageMeta.track,
-      dirName: dirEntry.name,
-      indexLabel: '00',
-      title: String(fm.title || id).trim(),
-      titleEn: String(fm.titleEn || fm.title || id).trim(),
-      stage: String(fm.stage || '核心层').trim(),
-      stageEn: String(fm.stageEn || fm.stage || 'Core').trim(),
-      stageOrder: Number(fm.stageOrder || 1),
-      order: Number(fm.order || 1),
-      prereqs,
-      crossPrereqs,
+      id: base.id,
+      stageId: base.stageId,
+      track: base.track,
+      dirName: base.dirName,
+      indexLabel: base.indexLabel,
+      title: base.title,
+      titleEn: base.titleEn,
+      stage: base.stage,
+      stageEn: base.stageEn,
+      stageOrder: base.stageOrder,
+      order: base.order,
+      prereqs: [...base.prereqs],
+      crossPrereqs: [...base.crossPrereqs],
       dependents: [],
       crossDependents: [],
-      allPrereqs: [...prereqs, ...crossPrereqs],
+      allPrereqs: [...base.prereqs, ...base.crossPrereqs],
       allDependents: [],
       unmetCrossPrereqs: [],
-      rawStatus,
+      rawStatus: base.rawStatus,
       computedStatus: 'locked',
       stageComputedStatus: 'locked',
-      deliverable: String(fm.deliverable || '').trim(),
-      indexPath: `${stageMeta.id}/${dirEntry.name}/index.md`,
-      notes,
-      labs,
-      hasAutoLab,
-      hasExercise,
-      hasSolution,
-      hasBugs,
-      hasL0,
-      labStatus,
-      checklist,
-      quizCount,
+      deliverable: base.deliverable,
+      indexPath: base.indexPath,
+      notes: base.notes,
+      labs: base.labs,
+      hasAutoLab: base.hasAutoLab,
+      hasExercise: base.hasExercise,
+      hasSolution: base.hasSolution,
+      hasBugs: base.hasBugs,
+      hasL0: base.hasL0,
+      labStatus: base.labStatus,
+      checklist: { ...base.checklist },
+      quizCount: base.quizCount,
       quizPassed: [],
       labManualVerified: false,
-      estTime,
-      widget,
+      estTime: base.estTime,
+      widget: base.widget,
       mastery: null,
     };
-
     rawNodes.push(record);
-    byId.set(id, record);
+    byId.set(record.id, record);
   }
 
   const inDegree = new Map();
@@ -976,8 +1247,9 @@ function buildStageData(workspaceRoot, stageMeta) {
     if (inDegree.get(n.id) === 0) queue.push(n.id);
   }
   const topo = [];
-  while (queue.length > 0) {
-    const curr = queue.shift();
+  let qHead = 0;
+  while (qHead < queue.length) {
+    const curr = queue[qHead++];
     topo.push(curr);
     for (const child of children.get(curr) ?? []) {
       const rem = inDegree.get(child) - 1;
@@ -1065,6 +1337,27 @@ function buildStageData(workspaceRoot, stageMeta) {
       },
     },
   };
+}
+
+function buildStageData(workspaceRoot, stageMeta) {
+  const stageDir = path.join(workspaceRoot, stageMeta.id);
+  let entries;
+  try {
+    entries = fs.readdirSync(stageDir, { withFileTypes: true });
+  } catch {
+    return buildStageFromBaseRecords(stageMeta, []);
+  }
+
+  const nodeDirs = entries
+    .filter((d) => d.isDirectory() && !d.name.startsWith('.') && !d.name.startsWith('_'))
+    .sort((a, b) => a.name.localeCompare(b.name));
+
+  const baseRecords = [];
+  for (const dirEntry of nodeDirs) {
+    const entry = buildNodeEntryFromDisk(workspaceRoot, stageMeta, dirEntry.name);
+    if (entry) baseRecords.push(entry.baseRecord);
+  }
+  return buildStageFromBaseRecords(stageMeta, baseRecords);
 }
 
 function splitMdTableRow(line) {
@@ -1256,20 +1549,21 @@ export function parsePaperLibrary(markdown, validNodeIds) {
   return papers;
 }
 
-export function buildWorkspaceSnapshot(workspaceRoot) {
-  const stages = STAGES.map((s) => buildStageData(workspaceRoot, s));
-  const studioState = readStudioState(workspaceRoot);
-  const papersDir = path.join(workspaceRoot, 'papers');
-  const inboxDir = path.join(workspaceRoot, 'inbox');
-  const papersReadmePath = path.join(papersDir, 'README.md');
-  const githubResourcesPath = path.join(workspaceRoot, 'GITHUB_RESOURCES.md');
-
-  const papersRaw = fs.existsSync(papersReadmePath) ? fs.readFileSync(papersReadmePath, 'utf8') : '';
-  const githubRaw = fs.existsSync(githubResourcesPath) ? fs.readFileSync(githubResourcesPath, 'utf8') : '';
-
-  const papersChecklist = papersRaw ? countPaperCheckboxes(papersRaw) : { total: 0, checked: 0 };
-  const paperNotes = listDirFiles(workspaceRoot, papersDir, { onlyMarkdown: true, excludeNames: ['README.md'] });
-  const inboxNotes = listDirFiles(workspaceRoot, inboxDir, { onlyMarkdown: true, excludeNames: ['README.md'] });
+export function assembleWorkspaceSnapshot(
+  stages,
+  {
+    studioState,
+    papersRaw = '',
+    githubRaw = '',
+    papersChecklist = null,
+    paperNotes = [],
+    inboxNotes = [],
+    resources = null,
+    papers = null,
+  }
+) {
+  const effectivePapersChecklist =
+    papersChecklist || (papersRaw ? countPaperCheckboxes(papersRaw) : { total: 0, checked: 0 });
 
   const nodeLookup = new Map();
   const globalById = new Map();
@@ -1290,7 +1584,7 @@ export function buildWorkspaceSnapshot(workspaceRoot) {
   }
   const validNodeIds = new Set(nodeLookup.keys());
 
-  // Global cross-stage DAG resolution (Kahn topological sort across all 43 nodes)
+  // Global cross-stage DAG resolution (Kahn topological sort)
   const gInDeg = new Map();
   const gChildren = new Map();
   const gCrossChildren = new Map();
@@ -1324,8 +1618,9 @@ export function buildWorkspaceSnapshot(workspaceRoot) {
 
   const gQueue = allNodes.filter((n) => gInDeg.get(n.id) === 0).map((n) => n.id);
   const gTopo = [];
-  while (gQueue.length > 0) {
-    const curr = gQueue.shift();
+  let qHead = 0;
+  while (qHead < gQueue.length) {
+    const curr = gQueue[qHead++];
     gTopo.push(curr);
     for (const nxt of gChildren.get(curr) ?? []) {
       const rem = gInDeg.get(nxt) - 1;
@@ -1357,11 +1652,11 @@ export function buildWorkspaceSnapshot(workspaceRoot) {
       }));
   }
 
-  const resources = parseGithubResources(githubRaw, validNodeIds);
-  const papers = parsePaperLibrary(papersRaw, validNodeIds);
+  const effectiveResources = resources || parseGithubResources(githubRaw, validNodeIds);
+  const effectivePapers = papers || parsePaperLibrary(papersRaw, validNodeIds);
 
   const resByNode = new Map();
-  for (const res of resources) {
+  for (const res of effectiveResources) {
     for (const nid of res.nodeIds) {
       if (!resByNode.has(nid)) resByNode.set(nid, []);
       resByNode.get(nid).push(res);
@@ -1369,7 +1664,7 @@ export function buildWorkspaceSnapshot(workspaceRoot) {
   }
 
   const papersByNode = new Map();
-  for (const p of papers) {
+  for (const p of effectivePapers) {
     for (const nid of p.nodeIds) {
       if (!papersByNode.has(nid)) papersByNode.set(nid, []);
       papersByNode.get(nid).push(p);
@@ -1435,8 +1730,8 @@ export function buildWorkspaceSnapshot(workspaceRoot) {
     widgets: allNodes.filter((n) => Boolean(n.widget)).length,
     checklistTotal: stages.reduce((s, st) => s + st.summary.checklistTotal, 0),
     checklistDone: stages.reduce((s, st) => s + st.summary.checklistDone, 0),
-    fusedResources: resources.length,
-    fusedPapers: papers.length,
+    fusedResources: effectiveResources.length,
+    fusedPapers: effectivePapers.length,
     totalEdges: globalEdges.length,
     crossStageEdges: globalEdges.filter((e) => e.crossStage).length,
     avgMastery: allNodes.length
@@ -1453,13 +1748,13 @@ export function buildWorkspaceSnapshot(workspaceRoot) {
       edges: globalEdges,
     },
     fusion: {
-      resources,
-      papers,
+      resources: effectiveResources,
+      papers: effectivePapers,
       nodeLookup: Object.fromEntries(nodeLookup),
     },
     papers: {
       readmePath: 'papers/README.md',
-      checklist: papersChecklist,
+      checklist: effectivePapersChecklist,
       notes: paperNotes,
     },
     inbox: {
@@ -1469,6 +1764,28 @@ export function buildWorkspaceSnapshot(workspaceRoot) {
     fsrs: studioState.fsrs,
     drillStats: studioState.drillStats,
   };
+}
+
+export function buildWorkspaceSnapshot(workspaceRoot) {
+  const stages = STAGES.map((s) => buildStageData(workspaceRoot, s));
+  const studioState = readStudioState(workspaceRoot);
+  const papersDir = path.join(workspaceRoot, 'papers');
+  const inboxDir = path.join(workspaceRoot, 'inbox');
+  const papersReadmePath = path.join(papersDir, 'README.md');
+  const githubResourcesPath = path.join(workspaceRoot, 'GITHUB_RESOURCES.md');
+
+  const papersRaw = fs.existsSync(papersReadmePath) ? fs.readFileSync(papersReadmePath, 'utf8') : '';
+  const githubRaw = fs.existsSync(githubResourcesPath) ? fs.readFileSync(githubResourcesPath, 'utf8') : '';
+  const paperNotes = listDirFiles(workspaceRoot, papersDir, { onlyMarkdown: true, excludeNames: ['README.md'] });
+  const inboxNotes = listDirFiles(workspaceRoot, inboxDir, { onlyMarkdown: true, excludeNames: ['README.md'] });
+
+  return assembleWorkspaceSnapshot(stages, {
+    studioState,
+    papersRaw,
+    githubRaw,
+    paperNotes,
+    inboxNotes,
+  });
 }
 
 export function extractCheckboxesMap(markdown, kind = 'task') {
@@ -1534,15 +1851,20 @@ export function exportProgressSnapshot(workspaceRoot) {
   };
 }
 
-export function buildFilePayload(workspaceRoot, normalizedPath, absPath, { staticMode = false } = {}) {
-  const content = fs.readFileSync(absPath, 'utf8');
+export function buildFilePayload(
+  workspaceRoot,
+  normalizedPath,
+  absPath,
+  { staticMode = false, rawContent = null, mtimeIso = null } = {}
+) {
+  const content = rawContent !== null ? rawContent : fs.readFileSync(absPath, 'utf8');
   const isMd = normalizedPath.toLowerCase().endsWith('.md');
   const keepRawInStatic = normalizedPath.includes('/labs/') && normalizedPath.toLowerCase().endsWith('.py');
   let frontmatter = null;
   let body = content;
   if (isMd && content.startsWith('---')) {
     try {
-      const parsed = matter(content);
+      const parsed = parseFrontmatterFast(content);
       frontmatter = parsed.data;
       body = parsed.content;
     } catch {
@@ -1564,7 +1886,7 @@ export function buildFilePayload(workspaceRoot, normalizedPath, absPath, { stati
     html,
     editable: staticMode ? false : Boolean(resolveWorkspacePath(workspaceRoot, normalizedPath, 'write')),
     deletable: staticMode ? false : canDeletePath(normalizedPath),
-    mtime: fs.statSync(absPath).mtime.toISOString(),
+    mtime: mtimeIso || fs.statSync(absPath).mtime.toISOString(),
   };
 }
 

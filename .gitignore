@@ -3,6 +3,7 @@ kanzaler123.github.io/
 
 # Studio dependencies & static build artifacts
 studio/node_modules/
+studio/.cache/
 node_modules/
 dist/
 

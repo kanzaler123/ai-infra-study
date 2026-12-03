@@ -1,15 +1,15 @@
 # Lab · 最小 LLM 训练与采样闭环 (`mini-llm-train-gen`)
 
-- **硬件适配**：Tier 0（PyTorch CPU 运行，完全自包含、零外部数据集或权重下载，全部 5 项单测约 1~3 秒跑完）。
+- **硬件适配**：Tier 0（PyTorch CPU 运行，完全自包含、零外部数据集或权重下载，含现代模型的集成验收）。
 - **红灯驱动流程**：
-  1. 先运行 `python scripts/run-labs.py --node mini-llm-train-gen --no-record`，确认 5 项单测处于 `[TODO]` 红灯状态。
-  2. 编辑 `./exercise.py`（紧凑模型骨架 `TinyCausalLM` 已为你备好），实现 5 个训练与采样核心函数。
-  3. 运行 `python scripts/run-labs.py --node mini-llm-train-gen` 验收 5/5 绿灯。
+  1. 先运行 `python scripts/run-labs.py --node mini-llm-train-gen --no-record`，确认 6 项单测处于 `[TODO]` 红灯状态。
+  2. 编辑 `./exercise.py`（紧凑模型骨架 `TinyCausalLM` 已为你备好），实现 6 个训练与采样核心函数。
+  3. 运行 `python scripts/run-labs.py --node mini-llm-train-gen` 验收 6/6 绿灯。
   4. 运行故障注入演练 `python scripts/run-labs.py --node mini-llm-train-gen --mode bugs --no-record`。
 
 ## Kata 任务清单
 
-在 `exercise.py` 中实现以下 5 个函数：
+在 `exercise.py` 中实现以下 6 个函数：
 
 1. `cosine_lr_schedule(step, max_lr, min_lr, warmup_steps, max_steps)`：
    - `warmup_steps > 0` 且 `step < warmup_steps`：`max_lr * (step / warmup_steps)`；
@@ -22,6 +22,8 @@
    - 依次应用 `logits / temperature` → Top-k 过滤 → Top-p 核过滤 → `torch.multinomial(..., generator=generator)`。
 4. `train_mini_lm(...)`：构建字符词表，构造右移 1 位的 `(x, y)` 批次，使用参数分组 AdamW + Cosine LR + `clip_grad_norm_` 训练 `TinyCausalLM`，返回包含 `model, stoi, itos, loss_history, initial_loss, final_loss` 的字典。
 5. `generate_text(...)`：在 `torch.inference_mode()` 下自回归续写 `max_new_tokens` 个字符，每步自动将上下文裁剪到 `model.block_size` 以内。
+
+6. `train_bpe_lm(...)`：用前两课组件完成按文档切分、仅在训练文本学习 BPE、训练、计算按词元加权的验证损失及贪心续写。接口和返回字段见[主讲义的收官练习](../index.md)。运行学习者模式前请先完成 BPE 和现代 Transformer 的练习。
 
 ## 渐进提示（卡壳时逐层展开）
 

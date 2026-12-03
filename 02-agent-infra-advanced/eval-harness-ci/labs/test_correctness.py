@@ -53,8 +53,8 @@ class TestEvalHarnessCI(unittest.TestCase):
         self.assertAlmostEqual(summary["pass@1"], 88.89, places=2)
         # pass@3: (1 + 1 + 1)/3 = 100.0%
         self.assertAlmostEqual(summary["pass@3"], 100.0, places=2)
-        # pass^3: (1.0 + (2/3)^3 + 1.0)/3 = (2 + 8/27)/3 = 76.54%
-        self.assertAlmostEqual(summary["pass^3"], 76.54, places=2)
+        # pass^3: (1 + 0 + 1)/3 = 66.67% (finite-sample benchmark)
+        self.assertAlmostEqual(summary["pass^3"], 66.67, places=2)
         self.assertEqual(summary["security_violations"], 0)
         self.assertEqual(summary["p95_latency_ms"], 200.0)
 

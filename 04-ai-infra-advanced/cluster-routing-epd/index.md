@@ -163,6 +163,63 @@ if __name__ == "__main__":
     print(f"Multi-LoRA 异构批合并 vs 逐条合并最大误差 = {(y_batched - y_ref).abs().max().item():.2e} (严格等价!)")
 ```
 
+### 从示范对话得到第一份 LoRA 权重
+
+上面的服务假定每个租户已有一份适配器。现在从一条客服记录反推它的来历。用户说「查订单 17」，助手的目标回复是「查订单」。监督微调（SFT）定义模型要模仿的输出，LoRA 则把可训练的权重变化限制为两个小矩阵的乘积。对线性层，输出为 `Wx + (α/r) B(Ax)`。冻结原来的 W，随机初始化 A、把 B 初始化为零，第一步前模型行为与基座相同。
+
+假设套用模板后的词元依次为「用户、查、订单、17、助手、查订单、结束」，并且这项任务只训练助手回复。交给会在内部右移标签的因果语言模型时，等长的 labels 为 `[-100,-100,-100,-100,-100,查订单,结束]`（实际传词元编号）。前五个位置保留在输入里，为预测提供条件；损失来自后两个目标。检查助手标记处的输出是否预测「查订单」，最后一个回答词是否预测「结束」。把输入也遮掉会丢失用户问题，把标签再移一次会错一位。
+
+**动手训练与交付。** 选一份本地已有的对话基座，固定权重和 tokenizer 的版本。将历史工单分成训练、留出两组，保留原始工单号。每条训练记录写成包含 user 与 assistant 的 `messages`。用 TRL 的 `SFTTrainer` 配合 PEFT 的 `LoraConfig`，在有 `q_proj/v_proj` 的模型上先只训练这两个投影的适配器。使用 `assistant_only_loss=True` 时，模板须提供助手位置掩码。训练前打印一条样本的词元、标签和可训练参数名。若助手正文全被屏蔽，先修模板。
+
+训练后用 `save_pretrained` 保存适配器，记录基座版本、模板、目标层和秩。用同版本基座单独重载适配器。在相同留出题上比较「原基座、微调后、重载后」三列的工具选择正确数。后两者用同一输入和解码配置核对首步候选概率。若训练题成绩上升而留出题下降，应报告这个结果；重载对齐只说明交付正确。参阅 [TRL 监督微调](https://huggingface.co/docs/trl/en/sft_trainer) 和 [PEFT LoRA](https://huggingface.co/docs/peft/en/developer_guides/lora)。
+
+### CPU 实验 · 从样本训练到重载适配器
+
+用「查订单」与「发起退款」两个工具当助手的全部输出词表，先用单步预测看清参数变化。这里的冻结基座是一层演示用线性映射，输入只保留「订单」「退款」两个特征。留出问法检验的是这个受控任务，不能据此推断真实客服效果。
+
+```python
+import io
+import torch
+from torch import nn
+from torch.nn import functional as F
+
+torch.manual_seed(7)
+tools = ["查订单", "发起退款"]
+def features(text):
+    return [float(word in text) for word in ("订单", "退款")]
+
+chats = [("看订单进度", "查订单"), ("这笔钱要退款", "发起退款")]
+x = torch.tensor([features(question) for question, _ in chats])
+labels = torch.tensor([tools.index(answer) for _, answer in chats])
+held = torch.tensor([features("我的订单呢"), features("请帮我退款")])
+base = nn.Linear(2, 2, bias=False).requires_grad_(False)
+with torch.no_grad():
+    base.weight.zero_()  # 基座给两个工具相同分数
+adapter = nn.Sequential(nn.Linear(2, 1, bias=False), nn.Linear(1, 2, bias=False))
+nn.init.zeros_(adapter[1].weight)
+opt = torch.optim.Adam(adapter.parameters(), lr=0.05)
+for step in range(80):
+    logits = base(x) + adapter(x)  # 秩为 1，α/r = 1
+    loss = F.cross_entropy(logits, labels)
+    opt.zero_grad()
+    loss.backward()
+    opt.step()
+
+artifact = io.BytesIO()
+torch.save(adapter.state_dict(), artifact)
+artifact.seek(0)
+restored = nn.Sequential(nn.Linear(2, 1, bias=False), nn.Linear(1, 2, bias=False))
+restored.load_state_dict(torch.load(artifact, weights_only=True))
+with torch.no_grad():
+    tuned = base(held) + adapter(held)
+    loaded = base(held) + restored(held)
+    torch.testing.assert_close(tuned, loaded)
+    print("基座、微调、重载的正确数（共两题）",
+          *[(scores.argmax(-1) == labels).sum().item() for scores in (base(held), tuned, loaded)])
+```
+
+把留出题「请帮我退款」换成「请帮我退钱」，重新预测。两个输入特征都为零时，模型收不到区分请求的信号。这个反例说明，成功重载权重、在熟悉措辞上答对、能处理新措辞，是三件需要分别验证的事。
+
 ## 4. 融通精讲：开源书 × 公开课 × 标杆源码 × 论文合流
 
 ### 4.1 标杆开源推理编排栈深度拆解

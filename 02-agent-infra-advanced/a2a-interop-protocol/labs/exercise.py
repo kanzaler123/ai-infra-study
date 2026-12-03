@@ -143,8 +143,8 @@ class A2AJsonRpcServer:
                 `{"state": str, "status_message": str | None, "artifacts": list[dict] (optional)}`
                 Attach any returned artifacts (`artifactId`, `parts`, optional `append`),
                 then transition task to `result["state"]` and return updated task.
-          - `tasks/get` -> params `{taskId}` -> returns task
-          - `tasks/cancel` -> params `{taskId}` -> transitions task to `canceled` and returns task
+          - `tasks/get` -> params `{id}` (legacy alias: taskId) -> returns task
+          - `tasks/cancel` -> params `{id}` (legacy alias: taskId) -> transitions task to `canceled` and returns task
         """
         # TODO(Kata): Implement A2A JSON-RPC 2.0 routing, multi-turn resume, and error mapping.
         raise NotImplementedError("TODO(Kata): implement A2AJsonRpcServer.handle_request")

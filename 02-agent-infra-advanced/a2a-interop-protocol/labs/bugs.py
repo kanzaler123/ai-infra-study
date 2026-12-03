@@ -51,7 +51,7 @@ def drill_terminal_state_zombie_resurrection() -> None:
         }
     )
     late_cancel = srv.handle_request(
-        {"jsonrpc": "2.0", "id": 2, "method": "tasks/cancel", "params": {"taskId": "pay-77"}}
+        {"jsonrpc": "2.0", "id": 2, "method": "tasks/cancel", "params": {"id": "pay-77"}}
     )
     final_state = srv.store.get_task("pay-77")["status"]["state"]
     print(

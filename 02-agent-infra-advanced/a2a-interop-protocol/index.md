@@ -136,6 +136,8 @@ A2A 最核心的可靠性设计在于将一切跨智能体交互统一收口为�
 - `DataPart`：`{"kind": "data", "data": {...}}`（结构化 JSON 表单/指标）
 - `FilePart`：`{"kind": "file", "file": {"uri": "...", "mimeType": "application/pdf"}}`（引用 URI 或 Base64 字节）
 
+本节以 [A2A v0.3.0](https://a2a-protocol.org/v0.3.0/specification/) 为参照。查询与取消使用 params.id 标识任务，外层 JSON-RPC id 标识本次请求。下方 message/send 与实验的创建流程使用课堂简化格式。
+
 ## 3. 工程实战与最小可运行代码
 
 下面这段纯 Python stdlib 脚本手写了一个最小可用的 A2A JSON-RPC 2.0 服务器：包含 Agent Card 校验、异步 Task 状态机、`input-required` 二次补全闭环、多模态 `Artifact` 分块追加以及终态防篡改拦截。
@@ -193,7 +195,7 @@ class MiniA2AServer:
                 self._move(task, "completed", "done")
             return {"jsonrpc": "2.0", "id": req_id, "result": task}
         if method == "tasks/get":
-            return {"jsonrpc": "2.0", "id": req_id, "result": self.tasks[params["taskId"]]}
+            return {"jsonrpc": "2.0", "id": req_id, "result": self.tasks[params["id"]]}
         return {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32601, "message": "method not found"}}
 
 

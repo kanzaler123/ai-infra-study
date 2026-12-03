@@ -130,10 +130,12 @@ $$
 对第 $j$ 个 Logit $z_j$ 求偏导，繁杂的指数和分母竟奇迹般地全部消元：
 
 $$
-\frac{\partial \mathcal{L}}{\partial z_j} = p_j - \mathbf{1}[j = y]
+\frac{\partial \ell_n}{\partial z_{n,j}} = p_{n,j} - \mathbf{1}[j=y_n], \qquad \frac{\partial \mathcal L}{\partial z_{n,j}} = \frac{p_{n,j} - \mathbf{1}[j=y_n]}{N}
 $$
 
 这条公式美得不可思议，且具有极强的物理直觉：
+下文先看单条样本。两条样本等权取平均时，每条对应的梯度再乘以 1/2。
+
 - 对正确类别 $j = y$：梯度为 $p_y - 1 \le 0$，反向梯度下降 $z_y \leftarrow z_y - \eta (p_y - 1) = z_y + \eta(1 - p_y)$ 会**把正确词的打分往上推**，错得越离谱（$p_y$ 越小）推力越大；
 - 对错误类别 $j \ne y$：梯度为 $p_j \ge 0$，梯度下降 $z_j \leftarrow z_j - \eta p_j$ 会**把错误词的打分往下压**，模型在哪个错误词上押注越重，挨的惩罚越狠；
 - 所有梯度之和 $\sum_j (p_j - \mathbf{1}[j=y]) = 1 - 1 = 0$，天然零均值守恒！

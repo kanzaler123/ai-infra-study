@@ -198,18 +198,18 @@ class A2AJsonRpcServer:
             return self._ok(req_id, self.agent_card)
 
         if method == "tasks/get":
-            tid = params.get("taskId")
+            tid = params.get("id", params.get("taskId"))
             if not isinstance(tid, str) or not tid:
-                return self._err(req_id, -32602, "Missing taskId")
+                return self._err(req_id, -32602, "Missing id")
             try:
                 return self._ok(req_id, self.store.get_task(tid))
             except KeyError as exc:
                 return self._err(req_id, -32001, str(exc))
 
         if method == "tasks/cancel":
-            tid = params.get("taskId")
+            tid = params.get("id", params.get("taskId"))
             if not isinstance(tid, str) or not tid:
-                return self._err(req_id, -32602, "Missing taskId")
+                return self._err(req_id, -32602, "Missing id")
             try:
                 task = self.store.transition(tid, "canceled", "canceled by client")
                 return self._ok(req_id, task)

@@ -235,6 +235,14 @@ if __name__ == "__main__":
     print("Generated:", "".join(itos[i] for i in ctx))
 ```
 
+### 收官练习 · 接回自己的分词器与模型
+
+先完成前两课的 `ByteLevelBPE` 和 `ModernTransformerLM`，再在本课实现 `train_bpe_lm`。测试会把你前两课的类传进来。保留已有字符模型作为对照。
+
+1. 把两篇不同的文档分别作为训练和验证文本。仅用训练文本学习 BPE（目标词表 264），两篇都用同一分词器编码。用实际词表长度创建现代模型，打开分组查询注意力（4 个查询头、2 个 KV 头）。
+2. 从训练文档抽取长度为 `seq_len + 1` 的窗口。前一段作输入，右移一个位置作目标。训练后切换到评估模式，按顺序将验证文档分成至多 `seq_len` 个预测位置一组，每组重建上下文；让每个下一词目标恰好计入一次。用总负对数似然除以目标总数，末尾短组按实际长度计。
+3. 用同一 BPE 编码提示，逐步裁剪上下文并贪心续写，最后一起解码全部词元。返回 `model, train_losses, validation_loss, generated_ids, text`。在记录里展示一处合并后的词元及其下一词目标；解释为什么训练损失下降仍需单看留出文档。跨分词器比较时，用同一原文的总负对数似然除以字节数。
+
 ## 4. 融通精讲：开源书 × 公开课 × 标杆源码 × 论文合流
 
 | 标杆来源 | 核心训练/采样范式 | 你将直接带进生产环境的工程细节 |
@@ -253,20 +261,20 @@ if __name__ == "__main__":
 - [ ] 讲清全局 L2 梯度裁剪为何能保持总梯度方向不变，并能手写从零遍历 `p.grad` 的裁剪逻辑
 - [ ] 准确区分 `temperature=0`（贪心）、Temperature 缩放、Top-k 与 Top-p（核采样）的行为差异与边界条件
 - [ ] 理解为何自回归生成必须做 `idx[:, -block_size:]` 窗口裁剪及为何推理必须包裹 `torch.inference_mode()`
-- [ ] 完成 `./labs/exercise.py` 并在纯 CPU 上跑通全部 5 项单测（含真实模型 Loss 显著收敛与跨窗口生成）与故障演练
+- [ ] 完成 `./labs/exercise.py` 并在纯 CPU 上跑通全部 6 项单测（含真实模型 Loss 显著收敛与跨窗口生成）与故障演练
 
 ## 6. 红灯驱动动手 Kata（写进 `./labs/`）
 
-本节点实验室位于 `./labs/`，使用 **PyTorch CPU（Tier 0，零外部下载，整套测试 < 3 秒）**：
+本节点实验室位于 `./labs/`，使用 **PyTorch CPU（Tier 0，零外部下载）**：
 
-1. **先看红灯**：运行 `python scripts/run-labs.py --node mini-llm-train-gen --no-record`，确认 5 项单测处于 `[TODO]` 红灯状态。
+1. **先看红灯**：运行 `python scripts/run-labs.py --node mini-llm-train-gen --no-record`，确认 6 项单测处于 `[TODO]` 红灯状态。
 2. **动手填空**：`TinyCausalLM` 骨架已预置在 `./labs/exercise.py` 中，你需要集中精力从零实现核心训练与采样引擎：
    - `cosine_lr_schedule(step, max_lr, min_lr, warmup_steps, max_steps)`：线性预热 → 余弦衰减 → 下限截断
    - `clip_grad_norm_(parameters, max_norm, eps=1e-6)`：手写全局 L2 范数计算与原地等比缩放（返回裁剪前总范数）
    - `sample_next_token(logits, temperature=1.0, top_k=None, top_p=None, generator=None)`：支持 `temperature == 0.0` 贪心、温度缩放、Top-k、Top-p 核采样与非法参数校验
    - `train_mini_lm(...)`：构造词表与右移 1 位训练批次、分组 AdamW、Cosine LR、梯度裁剪并记录完整 Loss 曲线
    - `generate_text(...)`：使用 `torch.inference_mode()`、`block_size` 上下文裁剪与 `sample_next_token` 自回归续写
-3. **转绿验收**：运行 `python scripts/run-labs.py --node mini-llm-train-gen`，确认 5/5 测试全绿（验证学习率曲线、手写裁剪精度、采样分布约束、CPU 端到端 Loss 下降 >65%、超窗口续写无越界）。
+3. **转绿验收**：运行 `python scripts/run-labs.py --node mini-llm-train-gen`，确认 6/6 测试全绿（验证学习率曲线、手写裁剪精度、采样分布约束、CPU 端到端 Loss 下降 >65%、超窗口续写无越界）。
 4. **故障注入演练**：运行 `python scripts/run-labs.py --node mini-llm-train-gen --mode bugs --no-record`，亲眼观察 `temperature=0.0` 除零报错以及标签忘记右移 1 位引发的“Loss 归零却复读垃圾”经典事故。
 
 ## 7. 过关自检题（含折叠参考要点）
