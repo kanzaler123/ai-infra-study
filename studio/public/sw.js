@@ -6,8 +6,8 @@ const CACHE_NAME = `${CACHE_PREFIX}${BUILD_VERSION}`;
 const CORE_PRECACHE = [
   './',
   './index.html',
-  './styles.css',
-  './app.js',
+  `./styles.css?v=${BUILD_VERSION}`,
+  `./app.js?v=${BUILD_VERSION}`,
   './data/workspace.json',
 ];
 
@@ -67,10 +67,36 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // App shell & pre-rendered static data JSON: Stale-While-Revalidate (0-RTT local hit + background refresh)
   const isNavigation = req.mode === 'navigate';
+  const isAppShell =
+    isNavigation ||
+    relPath === '' ||
+    relPath === 'index.html' ||
+    relPath.endsWith('.css') ||
+    relPath.endsWith('.js');
   const cacheKey = isNavigation ? scopeUrl('./index.html') : req;
 
+  // App shell (HTML/CSS/JS): Network-First so new deployments take effect immediately, with offline cache fallback
+  if (isAppShell) {
+    event.respondWith(
+      caches.open(CACHE_NAME).then(async (cache) => {
+        try {
+          const fresh = await fetch(req);
+          if (fresh && fresh.ok) {
+            cache.put(cacheKey, fresh.clone());
+          }
+          return fresh;
+        } catch {
+          const cached = await cache.match(cacheKey);
+          if (cached) return cached;
+          return new Response('Offline', { status: 503, statusText: 'Offline' });
+        }
+      })
+    );
+    return;
+  }
+
+  // Pre-rendered static data JSON: Stale-While-Revalidate (0-RTT local hit + background refresh)
   event.respondWith(
     caches.open(CACHE_NAME).then(async (cache) => {
       const cached = await cache.match(cacheKey);

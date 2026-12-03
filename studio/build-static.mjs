@@ -485,13 +485,21 @@ function injectStaticBootstrap(indexHtml, buildVersion) {
     buildVersion
   )};window.__STUDIO_WS_PROMISE__=fetch("./data/workspace.json").then(function(r){return r.ok?r.json():null}).catch(function(){return null});</script>`;
 
-  if (indexHtml.includes('<script id="studio-head-bootstrap"></script>')) {
-    return indexHtml.replace('<script id="studio-head-bootstrap"></script>', headPayload);
+  let out = indexHtml
+    .replaceAll('"./styles.css"', `"./styles.css?v=${buildVersion}"`)
+    .replaceAll('"./widgets-extra.css"', `"./widgets-extra.css?v=${buildVersion}"`)
+    .replaceAll('"./app.js"', `"./app.js?v=${buildVersion}"`);
+
+  if (out.includes('<script id="studio-head-bootstrap"></script>')) {
+    return out.replace('<script id="studio-head-bootstrap"></script>', headPayload);
   }
-  if (indexHtml.includes('<script id="studio-bootstrap"></script>')) {
-    return indexHtml.replace('<script id="studio-bootstrap"></script>', headPayload);
+  if (out.includes('<script id="studio-bootstrap"></script>')) {
+    return out.replace('<script id="studio-bootstrap"></script>', headPayload);
   }
-  return indexHtml.replace('<script type="module" src="./app.js"></script>', `${headPayload}\n  <script type="module" src="./app.js"></script>`);
+  return out.replace(
+    `<script type="module" src="./app.js?v=${buildVersion}"></script>`,
+    `${headPayload}\n  <script type="module" src="./app.js?v=${buildVersion}"></script>`
+  );
 }
 
 async function main() {

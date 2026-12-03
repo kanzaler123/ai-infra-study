@@ -1230,8 +1230,9 @@ function renderGlobalDagView() {
                   ${rowNodes
                     .map(
                       (n) => `
-                    <button
-                      type="button"
+                    <div
+                      role="button"
+                      tabindex="0"
                       class="gdag-node"
                       data-gdag-node="${n.id}"
                       data-stage-id="${st.id}"
@@ -1247,7 +1248,7 @@ function renderGlobalDagView() {
                         </span>
                       </span>
                       <span class="gdag-node__title">${escapeHtml(n.title)}</span>
-                    </button>`
+                    </div>`
                     )
                     .join('')}
                 </div>`;
@@ -1726,6 +1727,14 @@ function mountGlobalDagWiring(rootEl, edges, globalMap, initialCrossMode) {
     navigateToNode(nodeBtn.dataset.stageId, nodeBtn.dataset.gdagNode);
   });
 
+  stageEl.addEventListener('keydown', (ev) => {
+    if (ev.key !== 'Enter' && ev.key !== ' ') return;
+    const nodeBtn = ev.target.closest?.('[data-gdag-node]');
+    if (!nodeBtn) return;
+    ev.preventDefault();
+    navigateToNode(nodeBtn.dataset.stageId, nodeBtn.dataset.gdagNode);
+  });
+
   let measureRaf = 0;
   const ro = new ResizeObserver(() => {
     if (!measureRaf) {
@@ -2159,7 +2168,7 @@ function renderStageView() {
                               data-dependents="${n.dependents.join(',')}"
                               ${hidden ? 'hidden' : ''}
                             >
-                              <button type="button" class="dag-card" data-jump-node="${n.id}">
+                              <div role="button" tabindex="0" class="dag-card" data-jump-node="${n.id}">
                                 <div class="dag-card__top">
                                   <span class="dag-card__idx">${escapeHtml(n.indexLabel)}</span>
                                   <span style="display:flex;align-items:center;gap:5px">
@@ -2187,7 +2196,7 @@ function renderStageView() {
                                   </span>
                                   <span>${IS_PUBLIC_READER ? '阅读 →' : '进入 →'}</span>
                                 </div>
-                              </button>
+                              </div>
                             </div>
                           `;
                         })
@@ -2221,6 +2230,12 @@ function renderStageView() {
 
   $$('[data-jump-node]', workspace).forEach((btn) => {
     btn.addEventListener('click', () => navigateToNode(stage.id, btn.dataset.jumpNode));
+    btn.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter' || ev.key === ' ') {
+        ev.preventDefault();
+        navigateToNode(stage.id, btn.dataset.jumpNode);
+      }
+    });
   });
 
   $$('[data-jump-fusion-node]', workspace).forEach((btn) => {
@@ -4367,6 +4382,46 @@ function setupGlobalListeners() {
     toast('已重新扫描本地文件');
   });
 
+  // Self-healing wheel scroll fallback for DAG nodes:
+  // If browser/driver/extension stalls native scrolling when wheeling over a node,
+  // detect unchanged #workspace.scrollTop after ~40ms and apply the accumulated delta without double-scrolling.
+  let dagWheelPendingDy = 0;
+  let dagWheelBeforeTop = 0;
+  let dagWheelCheckTimer = 0;
+  window.addEventListener(
+    'wheel',
+    (ev) => {
+      if (ev.ctrlKey || ev.metaKey || ev.deltaY === 0) return;
+      const wsEl = $('#workspace');
+      if (!wsEl || !(ev.target instanceof Element) || !wsEl.contains(ev.target)) return;
+      if (!ev.target.closest?.('[data-gdag-node], .dag-card, .gdag-stage-link')) return;
+      const maxTop = wsEl.scrollHeight - wsEl.clientHeight;
+      if (maxTop <= 0) return;
+      const dy =
+        ev.deltaMode === 1
+          ? ev.deltaY * 36
+          : ev.deltaMode === 2
+            ? ev.deltaY * wsEl.clientHeight
+            : ev.deltaY;
+      if ((dy > 0 && wsEl.scrollTop >= maxTop - 1) || (dy < 0 && wsEl.scrollTop <= 0)) return;
+      if (!dagWheelCheckTimer) {
+        dagWheelBeforeTop = wsEl.scrollTop;
+        dagWheelPendingDy = dy;
+        dagWheelCheckTimer = setTimeout(() => {
+          dagWheelCheckTimer = 0;
+          const pending = dagWheelPendingDy;
+          dagWheelPendingDy = 0;
+          if (wsEl.scrollTop === dagWheelBeforeTop && pending !== 0) {
+            wsEl.scrollTop += pending;
+          }
+        }, 40);
+      } else {
+        dagWheelPendingDy += dy;
+      }
+    },
+    { capture: true, passive: true }
+  );
+
   // Delegated hover prefetch: warm file cache during pointer hover (~150ms before click)
   $('#workspace')?.addEventListener('mouseover', (e) => {
     const labBtn = e.target.closest?.('[data-open-lab-file]');
@@ -5048,7 +5103,7 @@ async function boot() {
   const warmSecondary = () => {
     ensureStaticSecondaryLoaded().catch(() => {});
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {});
+      navigator.serviceWorker.register('./sw.js', { scope: './', updateViaCache: 'none' }).catch(() => {});
     }
   };
   if ('requestIdleCallback' in window) requestIdleCallback(warmSecondary, { timeout: 1200 });
