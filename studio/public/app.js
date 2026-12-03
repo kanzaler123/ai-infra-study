@@ -1237,7 +1237,7 @@ function renderGlobalDagView() {
                       data-stage-id="${st.id}"
                       data-status="${IS_PUBLIC_READER ? 'public' : n.computedStatus}"
                       data-track="${escapeHtml(st.track || 'foundation')}"
-                      title="${escapeHtml(n.title)} (${escapeHtml(n.titleEn)})${IS_PUBLIC_READER ? '' : ` · ${STATUS_TEXT[n.computedStatus]}`}"
+                      title="${escapeHtml(n.title)} (${escapeHtml(n.titleEn)})${n.widget ? ' · ⚡ 内置交互式模拟器' : ''}${IS_PUBLIC_READER ? '' : ` · ${STATUS_TEXT[n.computedStatus]}`}"
                     >
                       <span class="gdag-node__top">
                         <span class="gdag-node__idx">${escapeHtml(n.indexLabel)}</span>
@@ -1565,9 +1565,10 @@ function mountGlobalDagWiring(rootEl, edges, globalMap, initialCrossMode) {
     }
 
     // Phase 1: Batch ALL DOM layout reads BEFORE any SVG writes (zero forced synchronous reflow!)
+    // Use stageEl's layout box (rect) rather than scrollWidth/scrollHeight so SVG sizing shrinks cleanly on resize/zoom
     const rect = stageEl.getBoundingClientRect();
-    const w = stageEl.scrollWidth || rect.width;
-    const h = stageEl.scrollHeight || rect.height;
+    const w = Math.ceil(rect.width);
+    const h = Math.ceil(rect.height);
     const boxes = new Map();
     for (let i = 0; i < nodeEls.length; i += 1) {
       const el = nodeEls[i];
@@ -1899,8 +1900,8 @@ function mountDagWiring(stageRoot, edges) {
 
   function measure() {
     const rect = stageEl.getBoundingClientRect();
-    const w = stageEl.scrollWidth || rect.width;
-    const h = stageEl.scrollHeight || rect.height;
+    const w = Math.ceil(rect.width);
+    const h = Math.ceil(rect.height);
     svgEl.setAttribute('width', String(w));
     svgEl.setAttribute('height', String(h));
 

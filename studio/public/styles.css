@@ -428,6 +428,7 @@ a {
   height: 100vh;
   overflow-y: auto;
   padding: 28px 36px 56px;
+  background: var(--bg);
 }
 
 .loading-state {
@@ -705,8 +706,12 @@ a {
   overflow: visible;
 }
 
+.dag-svg * {
+  pointer-events: none;
+}
+
 .dag-edge {
-  transition: stroke 160ms ease, opacity 160ms ease, stroke-width 160ms ease;
+  transition: stroke 140ms ease, stroke-width 140ms ease;
 }
 
 .dag-edge[data-edge-tier='upstream'] {
@@ -787,13 +792,16 @@ a {
   text-align: left;
   cursor: pointer;
   box-shadow: var(--shadow-sm);
-  transition: border-color 150ms ease, box-shadow 150ms ease, transform 150ms ease, opacity 150ms ease;
+  transition: border-color 140ms ease, box-shadow 140ms ease, background-color 140ms ease;
+}
+
+.dag-card > * {
+  pointer-events: none;
 }
 
 .dag-card:hover {
   border-color: var(--accent);
   box-shadow: var(--shadow-md);
-  transform: translateY(-1px);
 }
 
 .dag-slot[data-status='mastered'] .dag-card {
@@ -2369,7 +2377,7 @@ details[open] > .fusion-summary .fusion-caret {
 .gdag-stage {
   position: relative;
   padding: 20px 22px 24px;
-  overflow-x: auto;
+  overflow: visible;
 }
 
 .gdag-svg {
@@ -2379,8 +2387,12 @@ details[open] > .fusion-summary .fusion-caret {
   z-index: 2;
 }
 
+.gdag-svg * {
+  pointer-events: none;
+}
+
 .gdag-edge {
-  transition: opacity 150ms ease, stroke 150ms ease, stroke-width 150ms ease;
+  transition: stroke 120ms ease, stroke-width 120ms ease;
 }
 
 .gdag-edge[data-etier='intraRest'] {
@@ -2547,7 +2559,7 @@ details[open] > .fusion-summary .fusion-caret {
   z-index: 3;
   flex: 1 1 0;
   max-width: 192px;
-  min-width: 104px;
+  min-width: 96px;
   text-align: left;
   padding: 8px 10px 9px;
   border-radius: 9px;
@@ -2559,7 +2571,11 @@ details[open] > .fusion-summary .fusion-caret {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  transition: transform 130ms ease, border-color 140ms ease, opacity 150ms ease, box-shadow 140ms ease;
+  transition: border-color 120ms ease, box-shadow 120ms ease, background-color 120ms ease;
+}
+
+.gdag-node > * {
+  pointer-events: none;
 }
 
 .gdag-node[data-status='mastered'] {
@@ -2602,7 +2618,6 @@ html[data-reader-mode='public'] [data-view='inbox'] {
 }
 
 .gdag-node:hover {
-  transform: translateY(-1px);
   border-color: var(--accent);
   box-shadow: 0 4px 12px rgba(67, 56, 202, 0.14);
 }
@@ -3551,9 +3566,15 @@ html[data-reader-mode='public'] [data-view='inbox'] {
   overflow-x: auto;
 }
 
-@media (max-width: 1120px) {
+@media (max-width: 1260px) {
   .gdag-tracks-zone {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .gdag-row {
+    flex-wrap: wrap;
   }
 }
 
