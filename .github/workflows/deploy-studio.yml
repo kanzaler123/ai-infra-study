@@ -32,7 +32,7 @@ jobs:
         working-directory: studio
         run: npm ci --no-audit --no-fund
 
-      - name: Validate 6-stage DAG contracts
+      - name: Validate 8-stage 66-node DAG contracts
         run: node scripts/validate-workspace.mjs
 
       - name: Build static Study Studio web

@@ -12,7 +12,7 @@ const loadExaminerMod = () => loadModuleOnce('examiner', './examiner.js');
 const IS_STATIC = Boolean(window.__STUDIO_STATIC__);
 const IS_PUBLIC_READER = IS_STATIC;
 const STATIC_STORE_KEY = 'ai-infra-studio-static-v1';
-const READING_TIER_KEY = 'studio-reading-tier';
+const READING_TIER_KEY = 'studio-reading-tier-v4';
 
 const STATUS_TEXT = {
   mastered: '已掌握',
@@ -32,10 +32,10 @@ const state = {
   fsrsState: { cards: {}, reviewedToday: 0, lastDay: '' },
   drillStats: { total: 0, correct: 0, streak: 0, bestStreak: 0, byCategory: {} },
   staticSearchCorpus: null,
-  view: 'stage', // stage | global-dag | node | overview | library | inbox | fsrs | drills
+  view: 'home', // home | stage | global-dag | node | overview | library | inbox | fsrs | drills
   globalTrackFilter: 'all', // all | zero | agent | ai | active | widget
   globalCrossMode: 'subtle', // subtle | show | hover
-  readingTier: localStorage.getItem(READING_TIER_KEY) || 'L0', // L0 | L1 | L2 | L3
+  readingTier: localStorage.getItem(READING_TIER_KEY) || 'L3', // L3 (Full default) | L2 | L1 | L0
   overviewTab: 'progress', // progress | roadmap | publish
   libraryTab: 'matrix', // matrix | papers/README.md | GITHUB_RESOURCES.md | papers/<note>.md
   libraryStageFilter: 'all',
@@ -82,6 +82,7 @@ function readStaticOverrides() {
           }
         : { total: 0, correct: 0, streak: 0, bestStreak: 0, byCategory: {} },
       pyodideDrafts: parsed.pyodideDrafts && typeof parsed.pyodideDrafts === 'object' ? parsed.pyodideDrafts : {},
+      publicCompleted: parsed.publicCompleted && typeof parsed.publicCompleted === 'object' ? parsed.publicCompleted : {},
     };
   } catch {
     return {
@@ -92,6 +93,7 @@ function readStaticOverrides() {
       fsrs: { cards: {}, reviewedToday: 0, lastDay: '' },
       drillStats: { total: 0, correct: 0, streak: 0, bestStreak: 0, byCategory: {} },
       pyodideDrafts: {},
+      publicCompleted: {},
     };
   }
 }
@@ -859,15 +861,22 @@ function renderSidebar() {
 
   const { totals } = ws;
   if (IS_PUBLIC_READER) {
+    const pubDone = Object.values(readStaticOverrides().publicCompleted || {}).filter(Boolean).length;
+    const totalW = totals.totalChars ? `${Math.round(totals.totalChars / 10000)} 万+ 字` : '专著级深读';
     $('#global-progress').innerHTML = `
       <div class="prog-row" style="margin-bottom:5px">
-        <span>知识体系总览</span>
-        <strong>${ws.stages.length} 阶段 · ${totals.nodes} 节点</strong>
+        <span>开源工程教科书</span>
+        <strong>${ws.stages.length} 阶段 · ${totals.nodes} 章</strong>
       </div>
+      ${
+        pubDone > 0
+          ? `<div class="prog-bar" style="margin-bottom:6px"><div class="prog-bar__fill prog-bar__fill--ok" style="width:${Math.round((pubDone / Math.max(1, totals.nodes)) * 100)}%"></div></div>`
+          : ''
+      }
       <div class="prog-stats" style="margin-top:0">
-        <span>${totals.fusedResources || 0} 开源资源</span>
-        <span>${ws.papers.checklist.total} 核心论文</span>
-        <span>${totals.widgets || 7} 交互实验</span>
+        <span>${pubDone > 0 ? `已学 ${pubDone}/${totals.nodes}` : totalW}</span>
+        <span>${totals.widgets || 41} 仿真</span>
+        <span>${ws.papers.checklist.total} 论文</span>
       </div>
     `;
     $('#badge-papers').textContent = `${ws.papers.checklist.total} 篇`;
@@ -893,7 +902,7 @@ function renderSidebar() {
     $('#badge-inbox').textContent = String(ws.inbox.notes.length);
   }
   const badgeEdges = $('#badge-edges');
-  if (badgeEdges) badgeEdges.textContent = `${totals.totalEdges || 85} 边`;
+  if (badgeEdges) badgeEdges.textContent = `${totals.totalEdges || 127} 边`;
 
   const badgeFsrs = $('#badge-fsrs');
   if (badgeFsrs) {
@@ -903,9 +912,11 @@ function renderSidebar() {
   const badgeDrills = $('#badge-drills');
   if (badgeDrills) {
     const ds = state.drillStats || {};
-    badgeDrills.textContent = ds.total > 0 ? `🔥${ds.streak || 0} · ${Math.round(((ds.correct || 0) / ds.total) * 100)}%` : '12 题型';
+    badgeDrills.textContent = ds.total > 0 ? `🔥${ds.streak || 0} · ${Math.round(((ds.correct || 0) / ds.total) * 100)}%` : '18 题型';
   }
 
+  const homeBtn = $('#nav-home');
+  if (homeBtn) homeBtn.classList.toggle('is-active', state.view === 'home');
   const globalDagBtn = $('#nav-global-dag');
   if (globalDagBtn) globalDagBtn.classList.toggle('is-active', state.view === 'global-dag');
 
@@ -969,6 +980,7 @@ function pushHash(hash) {
 }
 
 async function navigateToStage(stageId) {
+  hideReadingProgress();
   state.view = 'stage';
   state.stageId = stageId;
   state.nodeId = null;
@@ -1060,20 +1072,314 @@ async function navigateToUtility(view, filePath = null, mode = 'read') {
   pushHash(`#view=${encodeURIComponent(normalizedView)}`);
   renderSidebar();
 
-  if (normalizedView === 'global-dag') {
+  if (normalizedView === 'home') {
+    hideReadingProgress();
+    renderHomeView();
+  } else if (normalizedView === 'global-dag') {
+    hideReadingProgress();
     renderGlobalDagView();
   } else if (normalizedView === 'fsrs') {
+    hideReadingProgress();
     renderFsrsPageView();
   } else if (normalizedView === 'drills') {
+    hideReadingProgress();
     renderDrillsPageView();
   } else if (normalizedView === 'overview') {
+    hideReadingProgress();
     await renderOverviewView(state.overviewTab);
   } else if (normalizedView === 'library') {
+    hideReadingProgress();
     await renderLibraryView(filePath || state.libraryTab || 'matrix');
   } else if (normalizedView === 'inbox') {
+    hideReadingProgress();
     const first = filePath || state.workspace.inbox.notes[0]?.path || 'inbox/README.md';
     await renderInboxView(first);
   }
+}
+
+function getSequentialCourseNodes() {
+  const list = [];
+  for (const st of state.workspace?.stages || []) {
+    const sorted = [...(st.nodes || [])].sort(
+      (a, b) => (a.stageOrder || 0) - (b.stageOrder || 0) || (a.order || 0) - (b.order || 0)
+    );
+    for (const n of sorted) list.push({ stage: st, node: n });
+  }
+  return list;
+}
+
+let _readingProgressCleanup = null;
+function hideReadingProgress() {
+  if (_readingProgressCleanup) {
+    _readingProgressCleanup();
+    _readingProgressCleanup = null;
+  }
+  const track = $('#reading-progress-track');
+  const fill = $('#reading-progress-fill');
+  if (track) track.hidden = true;
+  if (fill) fill.style.width = '0%';
+}
+
+function mountReadingProgressAndToc(proseEl, tocAsideEl) {
+  hideReadingProgress();
+  const wsEl = $('#workspace');
+  const track = $('#reading-progress-track');
+  const fill = $('#reading-progress-fill');
+  if (!wsEl || !proseEl) return;
+
+  if (track && fill) {
+    track.hidden = false;
+    fill.style.width = '0%';
+  }
+
+  // Build H2 + H3 Sticky ToC
+  const headings = [...proseEl.querySelectorAll('h2[id], h3[id]')];
+  let tocLinks = [];
+  if (tocAsideEl && headings.length >= 2) {
+    tocAsideEl.innerHTML = `
+      <div class="doc-toc__head">
+        <span>本节深度大纲</span>
+        <span class="doc-toc__pct" id="doc-toc-pct">0%</span>
+      </div>
+      <nav class="doc-toc__list" aria-label="文章目录">
+        ${headings
+          .map((h) => {
+            const isH3 = h.tagName === 'H3';
+            const label = (h.textContent || '').trim();
+            return `<button type="button" class="doc-toc__item ${isH3 ? 'doc-toc__item--sub' : ''}" data-toc-target="${escapeHtml(h.id)}">${escapeHtml(label)}</button>`;
+          })
+          .join('')}
+      </nav>
+    `;
+    tocLinks = [...tocAsideEl.querySelectorAll('[data-toc-target]')];
+    tocLinks.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const target = document.getElementById(btn.dataset.tocTarget);
+        if (!target) return;
+        const sec = target.closest('section.lecture-sec');
+        if (sec && sec.classList.contains('is-tier-folded')) {
+          sec.classList.remove('is-tier-folded');
+          renderMermaidDiagrams(sec);
+        }
+        target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    });
+  }
+
+  let rafPending = false;
+  const onScroll = () => {
+    if (rafPending) return;
+    rafPending = true;
+    requestAnimationFrame(() => {
+      rafPending = false;
+      const maxScroll = Math.max(1, wsEl.scrollHeight - wsEl.clientHeight);
+      const pct = Math.max(0, Math.min(100, Math.round((wsEl.scrollTop / maxScroll) * 100)));
+      if (fill) fill.style.width = `${pct}%`;
+      const pctEl = $('#doc-toc-pct');
+      if (pctEl) pctEl.textContent = `${pct}%`;
+
+      if (tocLinks.length) {
+        const wsTop = wsEl.getBoundingClientRect().top;
+        let activeId = headings[0]?.id || '';
+        for (const h of headings) {
+          if (h.closest('.is-tier-folded')) continue;
+          const top = h.getBoundingClientRect().top - wsTop;
+          if (top <= 130) activeId = h.id;
+          else break;
+        }
+        tocLinks.forEach((btn) => {
+          const isActive = btn.dataset.tocTarget === activeId;
+          btn.classList.toggle('is-active', isActive);
+        });
+      }
+    });
+  };
+
+  wsEl.addEventListener('scroll', onScroll, { passive: true });
+  onScroll();
+  _readingProgressCleanup = () => {
+    wsEl.removeEventListener('scroll', onScroll);
+  };
+}
+
+function renderHomeView() {
+  const ws = state.workspace;
+  if (!ws) return;
+  const totals = ws.totals || {};
+  const pubDone = IS_PUBLIC_READER
+    ? Object.values(readStaticOverrides().publicCompleted || {}).filter(Boolean).length
+    : totals.mastered || 0;
+  const totalWordsLabel = totals.totalChars ? `${Math.round(totals.totalChars / 10000)} 万+ 字` : '200 万+ 字';
+  const uniqueSimCount = totals.uniqueWidgets || 26;
+  const repoCount = state.repoAbsorptions?.length || 46;
+  const glossaryCount = state.glossary?.length || 225;
+  const paperCount = ws.papers?.checklist?.total || 55;
+
+  const flagshipChapters = [
+    { stageId: '04-ai-infra-advanced', id: 'flash-attention', tag: 'AI Infra 皇冠', badge: 'Online Softmax + FA1/2/3 + FlashInfer + NSA' },
+    { stageId: '04-ai-infra-advanced', id: 'blackwell-cute-fp4', tag: '2026 前沿内核', badge: 'Blackwell TMEM + CuTe Swizzle + NVFP4 + Liger CE' },
+    { stageId: '04-ai-infra-advanced', id: 'moe-cp-scaling', tag: '万卡架构剖析', badge: 'DeepSeek-V3 MLA + DualPipe + DeepEP + Ring CP' },
+    { stageId: '03-ai-infra-basics', id: 'paged-attention', tag: '推理引擎基石', badge: 'vLLM BlockTable + CoW + Radix Prefix Cache' },
+    { stageId: '01-agent-infra-basics', id: 'agent-loop-fsm', tag: 'Agent 内核', badge: '显式 FSM + 死循环熔断 + 结构化取消传播' },
+    { stageId: '02-agent-infra-advanced', id: 'agent-security-redteam', tag: '纵深安全攻防', badge: 'CaMeL 污点能力隔离 + MCP Schema Pinning + 红队 CI' },
+    { stageId: '02-agent-infra-advanced', id: 'microvm-warmpool', tag: '多租户沙箱', badge: 'Docker vs gVisor vs Firecracker + 预热暖池' },
+    { stageId: '05-capstone-and-internship', id: 'agentic-rl-infra', tag: '双轨终极融合', badge: 'verl 3D-HybridEngine + AReaL 异步 GRPO + 沙箱 Verifier' },
+  ];
+
+  const globalMap = getGlobalNodeMap();
+  const workspace = $('#workspace');
+  workspace.scrollTop = 0;
+  workspace.innerHTML = `
+    <div class="page-container page-container--home">
+      <section class="oss-hero">
+        <div class="oss-hero__eyebrow">
+          <span class="mini-pill mini-pill--accent">OPEN-SOURCE DEFINITIVE GUIDE · MIT</span>
+          <span class="mini-pill">0→100 全栈双轨 · 零黑盒 · 不限篇幅专著级深度</span>
+        </div>
+        <h1 class="oss-hero__title">AI Infra × Agent Infra 开源权威工程教科书</h1>
+        <p class="oss-hero__lead">
+          告别零散碎片博客与“调包侠”教程。从二进制浮点、手写 micrograd 与现代 Transformer 起步，直通
+          <strong>CUDA/Triton、FlashAttention-3、Blackwell CuTe &amp; NVFP4、DeepSeek MLA/DualPipe、vLLM/SGLang、MCP/A2A、CaMeL 安全攻防、Firecracker 沙箱与 Agentic RL</strong>——全部
+          <strong>66 篇专著级深度章节</strong>配备手算逐帧推演、3 例真实生产事故排障手册、架构选型决策树、标杆源码逐行解剖、交互式仿真器与可运行 Red→Green TDD Kata。
+        </p>
+        <div class="oss-hero__actions">
+          <button type="button" class="btn btn--primary" id="home-open-global-dag">◈ 探索 0→100 全局双轨地图</button>
+          <button type="button" class="btn btn--emerald" id="home-open-placement">🧭 3 分钟测我的起跑线</button>
+          <button type="button" class="btn" id="home-open-drills">⚡ 18 类大厂定量速算闯关</button>
+          <a class="btn btn--ghost" href="https://github.com/kanzaler123/ai-infra-study" target="_blank" rel="noopener noreferrer">★ GitHub 开源仓库 ↗</a>
+        </div>
+
+        <div class="oss-metrics-grid">
+          <div class="oss-metric"><strong>8 阶段 · ${totals.nodes || 66} 章</strong><span>${totalWordsLabel} · 专著级深读</span></div>
+          <div class="oss-metric"><strong>${uniqueSimCount} 套仿真器</strong><span>覆盖 ${totals.widgets || 41} 个核心节点 · 零依赖</span></div>
+          <div class="oss-metric"><strong>66 / 66 Kata</strong><span>Red→Green 单测 + 故障注入 + WASM</span></div>
+          <div class="oss-metric"><strong>${repoCount}+ 顶级源码</strong><span>Code Tour + 取舍卡 + 复刻路径</span></div>
+          <div class="oss-metric"><strong>${paperCount} 篇顶会论文</strong><span>经典奠基 + 2025–2026 前沿</span></div>
+          <div class="oss-metric"><strong>${glossaryCount}+ 术语词典</strong><span>全站悬浮白话释义 + 18 类速算</span></div>
+        </div>
+      </section>
+
+      <section class="home-section">
+        <div class="home-section__head">
+          <div>
+            <h2>四类学习人群 · 一键精准起跑（66 章全开放无锁直读）</h2>
+            <p>无论你是纯零基础转行，还是已有算法/后端经验准备冲击顶级 AI/Agent Infra 岗位，都可以按最优路径切入。</p>
+          </div>
+          ${pubDone > 0 ? `<span class="mini-pill mini-pill--ok">本机已学 ${pubDone} / ${totals.nodes || 66} 章</span>` : ''}
+        </div>
+        <div class="persona-grid">
+          <button type="button" class="persona-card" data-home-jump="00a-zero-foundations/shell-git-uv">
+            <span class="persona-card__tag">0→100 全栈起跑</span>
+            <h3>🌱 纯零基础 / 非科班转行</h3>
+            <p>从终端、Git、Python 工程、IEEE-754 浮点显存账起步，经由手写 micrograd、BPE 与完整现代 Transformer 彻底祛魅黑盒。</p>
+            <span class="persona-card__cta">从阶段 0A 起跑 →</span>
+          </button>
+          <button type="button" class="persona-card" data-home-jump="03-ai-infra-basics/gpu-architecture">
+            <span class="persona-card__tag">AI Infra 主轨</span>
+            <h3>🧠 算法 / 模型方向转 AI Infra</h3>
+            <p>直击 GPU 微架构、Roofline、KV Cache、PagedAttention、Triton/CUDA GEMM、FlashAttention、ZeRO/3D/MoE 与 Blackwell NVFP4。</p>
+            <span class="persona-card__cta">直入阶段 3 硬件与算子 →</span>
+          </button>
+          <button type="button" class="persona-card" data-home-jump="01-agent-infra-basics/agent-loop-fsm">
+            <span class="persona-card__tag">Agent Infra 主轨</span>
+            <h3>⚙️ 后端 / 全栈转 Agent Infra</h3>
+            <p>从显式 FSM、CodeAct、MCP/A2A、上下文编译与混合记忆，一路打穿 Durable WAL、Firecracker 暖池沙箱、OTel 回放与 CaMeL 纵深安全。</p>
+            <span class="persona-card__cta">直入阶段 1 Agent 运行时 →</span>
+          </button>
+          <button type="button" class="persona-card" data-home-jump="05-capstone-and-internship/agentic-prefix-kv">
+            <span class="persona-card__tag">高阶融合 / 面试</span>
+            <h3>🎯 资深进阶 / 顶厂面试冲刺</h3>
+            <p>攻克 Agent × Inference 终极交叉（Prefix KV TTL、XGrammar 受限解码、Agentic GRPO RL）+ 18 类定量速算 + Staff 级连环追问。</p>
+            <span class="persona-card__cta">直入阶段 5 跨轨融合 →</span>
+          </button>
+        </div>
+      </section>
+
+      <section class="home-section">
+        <div class="home-section__head">
+          <div>
+            <h2>为什么学 AI / Agent Infra 可以 100% 首选本项目？</h2>
+            <p>全部 66 个章节均按统一「7 模块专著级工程标准」打磨，不省篇幅、不跳推导、拒绝浮于表面的概念拼凑。</p>
+          </div>
+        </div>
+        <div class="pillar-grid">
+          <div class="pillar-card"><strong>01 · 真·四层认知无痛跃迁</strong><p>默认全展开专著精读，同时支持一键切换 L0 5分钟白话直觉 / L1 原理 / L2 工程 / L3 源码论文，零基础与资深工程师各取所需。</p></div>
+          <div class="pillar-card"><strong>02 · 全过程手算逐帧推演</strong><p>拒绝只甩公式：每章均用真实数字、字节偏移、协议帧或张量切片手把手把核心算法算通，把数学刻进工程肌肉记忆。</p></div>
+          <div class="pillar-card"><strong>03 · 生产事故与排障手册</strong><p>每章附带 3 例真实线上事故复盘（报错日志/Profiler 特征 → 根因链 → nsys/ncu/py-spy/strace 诊断命令 → 生产防回归护栏）。</p></div>
+          <div class="pillar-card"><strong>04 · 标杆源码逐行解剖</strong><p>深度拆解 vLLM、SGLang、FlashAttention、FlashInfer、Megatron-LM、verl、OpenHands、Firecracker 等 46+ 仓库核心数据结构与主循环。</p></div>
+          <div class="pillar-card"><strong>05 · 浏览器即跑仿真 &amp; Kata</strong><p>26 套零依赖交互式模拟器 + 66 套 Red→Green TDD Kata（含 bugs.py 真实故障注入）+ 在线 Pyodide WASM 免安装运行。</p></div>
+          <div class="pillar-card"><strong>06 · 费曼考官 + FSRS + 速算</strong><p>6–8 道 Staff 级连环追问闭卷自检、FSRS-4.5 科学间隔记忆曲线、Anki 导出与 18 类大厂面试定量速算随机出题。</p></div>
+        </div>
+      </section>
+
+      <section class="home-section">
+        <div class="home-section__head">
+          <div>
+            <h2>王牌硬核专题直达（先挑一篇感受专著级深度）</h2>
+            <p>点击任意卡片立即进入完整精读模式（配备右侧大纲目录、交互仿真器与源码解剖）。</p>
+          </div>
+        </div>
+        <div class="flagship-grid">
+          ${flagshipChapters
+            .map((fc) => {
+              const nd = globalMap.get(fc.id);
+              const title = nd?.title || fc.id;
+              const estMin = nd?.estTime?.totalMin || 35;
+              const chars = nd?.estTime?.totalChars ? `${Math.round(nd.estTime.totalChars / 1000)}K 字` : '';
+              return `
+                <button type="button" class="flagship-card" data-home-jump="${escapeHtml(fc.stageId)}/${escapeHtml(fc.id)}">
+                  <div class="flagship-card__top">
+                    <span class="mini-pill mini-pill--accent">${escapeHtml(fc.tag)}</span>
+                    <span class="flagship-card__meta">${chars ? `${chars} · ` : ''}~${estMin}m</span>
+                  </div>
+                  <h3>${escapeHtml(title)}</h3>
+                  <p>${escapeHtml(fc.badge)}</p>
+                </button>`;
+            })
+            .join('')}
+        </div>
+      </section>
+
+      <section class="home-section">
+        <div class="home-section__head">
+          <div>
+            <h2>完整 8 阶段 · 66 节点课程体系一览</h2>
+            <p>点击进入对应阶段的 DAG 依赖拓扑与全量章节列表。</p>
+          </div>
+        </div>
+        <div class="home-stages-grid">
+          ${ws.stages
+            .map((st) => {
+              const stChars = st.nodes.reduce((s, n) => s + (n.estTime?.totalChars || 0), 0);
+              const simCnt = st.nodes.filter((n) => Boolean(n.widget)).length;
+              return `
+                <button type="button" class="home-stage-card" data-home-stage="${escapeHtml(st.id)}">
+                  <div class="home-stage-card__head">
+                    <span class="mini-pill">${escapeHtml(st.shortLabel)}</span>
+                    <span class="home-stage-card__stat">${st.summary.totalNodes} 章 · ${simCnt} 仿真${stChars ? ` · ${Math.round(stChars / 10000)}万字` : ''}</span>
+                  </div>
+                  <h3>${escapeHtml(st.title)}</h3>
+                  <p>${escapeHtml(st.subtitle || '')}</p>
+                </button>`;
+            })
+            .join('')}
+        </div>
+      </section>
+    </div>
+  `;
+
+  $('#home-open-global-dag', workspace)?.addEventListener('click', () => navigateToUtility('global-dag'));
+  $('#home-open-placement', workspace)?.addEventListener('click', () => openPlacementModal());
+  $('#home-open-drills', workspace)?.addEventListener('click', () => navigateToUtility('drills'));
+  $$('[data-home-jump]', workspace).forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const [stId, ndId] = btn.dataset.homeJump.split('/');
+      navigateToNode(stId, ndId);
+    });
+  });
+  $$('[data-home-stage]', workspace).forEach((btn) => {
+    btn.addEventListener('click', () => navigateToStage(btn.dataset.homeStage));
+  });
 }
 
 let staticSecondaryPromise = null;
@@ -1088,8 +1394,10 @@ function ensureStaticSecondaryLoaded() {
         state.fsrsCards = fsrsSeed.cards || [];
         renderSidebar();
         if (state.view === 'node') {
-          const proseEl = $('.markdown-body');
+          const proseEl = $('#rendered-prose');
           if (proseEl && state.nodeId) hydrateGlossaryTerms(proseEl, state.nodeId);
+        } else if (state.view === 'home') {
+          renderHomeView();
         }
       }
     );
@@ -2296,16 +2604,30 @@ function renderNodeWorkspace() {
   const papersDone = nodePapers.filter((p) => p.checked).length;
   const isIndex = file.path === node.indexPath;
   const mastery = node.mastery || computeClientMastery(node);
-  const est = node.estTime || { l1Min: 20, l2Min: 90, l3Min: 45 };
+  const est = node.estTime || { l1Min: 20, l2Min: 90, l3Min: 45, totalChars: 0, totalMin: 30 };
+  const pubKey = `${stage.id}/${node.id}`;
+  const isPublicDone = IS_PUBLIC_READER ? Boolean(readStaticOverrides().publicCompleted?.[pubKey]) : false;
+  const showReadingToc = isIndex && state.editorMode === 'read';
+  const seqNodes = getSequentialCourseNodes();
+  const curSeqIdx = seqNodes.findIndex((x) => x.stage.id === stage.id && x.node.id === node.id);
+  const prevSeq = curSeqIdx > 0 ? seqNodes[curSeqIdx - 1] : null;
+  const nextSeq = curSeqIdx >= 0 && curSeqIdx < seqNodes.length - 1 ? seqNodes[curSeqIdx + 1] : null;
   const containerClass =
-    state.editorMode === 'split' ? 'page-container page-container--split' : 'page-container page-container--reading';
+    state.editorMode === 'split'
+      ? 'page-container page-container--split'
+      : showReadingToc
+        ? 'page-container page-container--reading-toc'
+        : 'page-container page-container--reading';
 
   const workspace = $('#workspace');
+  workspace.scrollTop = 0;
   workspace.innerHTML = `
     <div class="${containerClass}">
       <div class="node-topbar">
         <div class="breadcrumbs">
-          <button type="button" id="back-to-global">◈ 全局双轨图</button>
+          <button type="button" id="back-to-home">⌂ 首页</button>
+          <span>/</span>
+          <button type="button" id="back-to-global">◈ 双轨图</button>
           <span>/</span>
           <button type="button" id="back-to-stage">${escapeHtml(stage.shortLabel)} · ${escapeHtml(stage.title)}</button>
           <span>/</span>
@@ -2313,7 +2635,9 @@ function renderNodeWorkspace() {
         </div>
         ${
           IS_PUBLIC_READER
-            ? ''
+            ? `<button type="button" class="btn btn--sm ${isPublicDone ? 'btn--emerald' : 'btn--ghost'}" id="btn-public-complete" title="仅保存在你本机浏览器，不影响他人">
+                ${isPublicDone ? '✓ 已学完本节' : '○ 标记本节已学'}
+              </button>`
             : `<span class="status-pill status-pill--${node.computedStatus}">
                 <i class="status-dot status-dot--${node.computedStatus}"></i>
                 当前状态：${STATUS_TEXT[node.computedStatus]}
@@ -2327,7 +2651,8 @@ function renderNodeWorkspace() {
             <h1 class="node-hero__title">${escapeHtml(node.title)}</h1>
             <div class="node-hero__en">
               ${escapeHtml(node.titleEn)} · ${escapeHtml(node.stageId)}/${escapeHtml(node.id)}
-              · 预计阅读：L1 ~${est.l1Min}m / L2 ~${Math.round((est.l2Min / 60) * 10) / 10}h / L3 ~${est.l3Min}m
+              ${est.totalChars ? `· 约 ${(est.totalChars / 1000).toFixed(1)}K 字` : ''}
+              · 预计精读 ~${est.totalMin || 30}m（L0 ~${est.l0Min || 5}m / L1 ~${est.l1Min}m / Kata ~${Math.round((est.l2Min / 60) * 10) / 10}h）
             </div>
           </div>
           ${
@@ -2544,19 +2869,19 @@ function renderNodeWorkspace() {
         isIndex && state.editorMode === 'read'
           ? `<div class="tier-bar" id="tier-bar">
               <div class="tier-bar__left">
-                <span class="tier-bar__label">认知深度分层：</span>
+                <span class="tier-bar__label">阅读视图：</span>
                 <div class="segmented" id="reading-tier-group">
-                  <button type="button" data-reading-tier="L0" class="${state.readingTier === 'L0' ? 'is-active' : ''}">
-                    L0 零基础直觉 (~${est.l0Min || 5}m)
+                  <button type="button" data-reading-tier="L3" class="${state.readingTier === 'L3' ? 'is-active' : ''}">
+                    L3 完整专著全展开
+                  </button>
+                  <button type="button" data-reading-tier="L2" class="${state.readingTier === 'L2' ? 'is-active' : ''}">
+                    L2 原理与实战 Kata
                   </button>
                   <button type="button" data-reading-tier="L1" class="${state.readingTier === 'L1' ? 'is-active' : ''}">
                     L1 核心原理 (~${est.l1Min || 20}m)
                   </button>
-                  <button type="button" data-reading-tier="L2" class="${state.readingTier === 'L2' ? 'is-active' : ''}">
-                    L2 工程实战与 Kata
-                  </button>
-                  <button type="button" data-reading-tier="L3" class="${state.readingTier === 'L3' ? 'is-active' : ''}">
-                    L3 源码论文全览
+                  <button type="button" data-reading-tier="L0" class="${state.readingTier === 'L0' ? 'is-active' : ''}">
+                    L0 零基础速览 (~${est.l0Min || 5}m)
                   </button>
                 </div>
               </div>
@@ -2564,12 +2889,12 @@ function renderNodeWorkspace() {
                 ${[
                   ['0', '§0 直觉'],
                   ['1', '§1 痛点'],
-                  ['2', '§2 原理'],
-                  ['3', '§3 代码'],
-                  ['4', '§4 融通'],
+                  ['2', '§2 原理/排障'],
+                  ['3', '§3 实战代码'],
+                  ['4', '§4 源码/论文'],
                   ['5', '§5 清单'],
                   ['6', '§6 Kata'],
-                  ['7', '§7 自检'],
+                  ['7', '§7 面试自检'],
                 ]
                   .map(([n, lbl]) => `<button type="button" class="tier-jump-btn" data-jump-sec="${n}">${lbl}</button>`)
                   .join('')}
@@ -2614,7 +2939,35 @@ function renderNodeWorkspace() {
                   <textarea class="pyodide-textarea" id="pyodide-code-input" spellcheck="false">${escapeHtml(draft)}</textarea>
                 </div>`;
             })()
-          : renderDocumentBody(file, { hideH1: isIndex })
+          : showReadingToc
+            ? `<div class="reading-layout">
+                 <div class="reading-layout__main">${renderDocumentBody(file, { hideH1: isIndex })}</div>
+                 <aside class="doc-toc-aside" id="doc-toc-aside" aria-label="章节大纲目录"></aside>
+               </div>`
+            : renderDocumentBody(file, { hideH1: isIndex })
+      }
+
+      ${
+        isIndex && (prevSeq || nextSeq)
+          ? `<nav class="seq-nav" aria-label="章节顺序连读">
+              ${
+                prevSeq
+                  ? `<button type="button" class="seq-nav__btn" data-jump-rel="${escapeHtml(prevSeq.stage.id)}/${escapeHtml(prevSeq.node.id)}">
+                      <span class="seq-nav__dir">← 上一章 · ${escapeHtml(prevSeq.stage.shortLabel)}</span>
+                      <strong>${escapeHtml(prevSeq.node.title)}</strong>
+                    </button>`
+                  : '<div></div>'
+              }
+              ${
+                nextSeq
+                  ? `<button type="button" class="seq-nav__btn seq-nav__btn--next" data-jump-rel="${escapeHtml(nextSeq.stage.id)}/${escapeHtml(nextSeq.node.id)}">
+                      <span class="seq-nav__dir">下一章 · ${escapeHtml(nextSeq.stage.shortLabel)} →</span>
+                      <strong>${escapeHtml(nextSeq.node.title)}</strong>
+                    </button>`
+                  : '<div></div>'
+              }
+            </nav>`
+          : ''
       }
 
       <section class="rel-grid">
@@ -2678,9 +3031,24 @@ function renderNodeWorkspace() {
     </div>
   `;
 
+  $('#back-to-home', workspace)?.addEventListener('click', () => {
+    if (!confirmLeaveDirty()) return;
+    navigateToUtility('home');
+  });
+
   $('#back-to-global', workspace)?.addEventListener('click', () => {
     if (!confirmLeaveDirty()) return;
     navigateToUtility('global-dag');
+  });
+
+  $('#btn-public-complete', workspace)?.addEventListener('click', () => {
+    const ov = readStaticOverrides();
+    const next = !ov.publicCompleted[pubKey];
+    ov.publicCompleted[pubKey] = next;
+    writeStaticOverrides(ov);
+    renderSidebar();
+    renderNodeWorkspace();
+    toast(next ? `✓ 已标记「${node.title}」为已学完（暂存本机浏览器）` : '已取消本节已学标记');
   });
 
   $('#back-to-stage', workspace)?.addEventListener('click', () => {
@@ -2832,6 +3200,7 @@ function renderNodeWorkspace() {
     if (proseEl) {
       enhanceLectureProse(proseEl, stage, node);
       hydrateGlossaryTerms(proseEl, node.id);
+      mountReadingProgressAndToc(proseEl, $('#doc-toc-aside', workspace));
     }
 
     $$('#reading-tier-group button', workspace).forEach((btn) => {
@@ -2857,6 +3226,8 @@ function renderNodeWorkspace() {
         }
       });
     });
+  } else {
+    hideReadingProgress();
   }
 
   if (state.pendingScrollAnchor) {
@@ -3526,6 +3897,7 @@ async function handleExportSync() {
       labVerified: ov.labVerified,
       fsrs: ov.fsrs,
       drillStats: ov.drillStats,
+      publicCompleted: ov.publicCompleted || {},
     };
   } else {
     payload = await api('/api/sync/export');
@@ -3574,6 +3946,7 @@ async function handleImportSync() {
         : cur.fsrs,
       drillStats: parsed.drillStats && typeof parsed.drillStats === 'object' ? { ...cur.drillStats, ...parsed.drillStats } : cur.drillStats,
       pyodideDrafts: cur.pyodideDrafts || {},
+      publicCompleted: { ...(cur.publicCompleted || {}), ...(parsed.publicCompleted || {}) },
     };
     writeStaticOverrides(merged);
     state.fsrsState = merged.fsrs;
@@ -3604,7 +3977,8 @@ async function handleImportSync() {
 }
 
 async function rerenderCurrentView() {
-  if (state.view === 'global-dag') renderGlobalDagView();
+  if (state.view === 'home') renderHomeView();
+  else if (state.view === 'global-dag') renderGlobalDagView();
   else if (state.view === 'fsrs') renderFsrsPageView();
   else if (state.view === 'drills') renderDrillsPageView();
   else if (state.view === 'stage') renderStageView();
@@ -4437,6 +4811,11 @@ function setupGlobalListeners() {
     if (targetNode?.indexPath) prefetchFile(targetNode.indexPath);
   });
 
+  $('#nav-home')?.addEventListener('click', () => {
+    if (!confirmLeaveDirty()) return;
+    navigateToUtility('home');
+  });
+
   $('#nav-global-dag')?.addEventListener('click', () => {
     if (!confirmLeaveDirty()) return;
     navigateToUtility('global-dag');
@@ -5039,8 +5418,11 @@ async function boot() {
     const foot = $('.sidebar__foot');
     if (foot) {
       foot.innerHTML = `
-        <a class="text-btn" href="https://kanzaler123.github.io/" style="font-weight:600">← 返回 Kanzaler 主页</a>
-        <a class="text-btn" href="https://github.com/kanzaler123/ai-infra-study" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+        <a class="text-btn" href="https://kanzaler123.github.io/" style="font-weight:600">← 主页</a>
+        <div class="sidebar__foot-actions">
+          <button type="button" class="text-btn" id="open-sync-modal" title="备份/导入本机学习记录 JSON">同步</button>
+          <a class="text-btn" href="https://github.com/kanzaler123/ai-infra-study" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+        </div>
       `;
     }
   } else if (IS_STATIC) {
@@ -5067,13 +5449,13 @@ async function boot() {
     if (hash.startsWith('#view=')) {
       const v = decodeURIComponent(hash.slice(6));
       const allowed = IS_PUBLIC_READER
-        ? ['global-dag', 'fsrs', 'drills', 'overview', 'library', 'papers', 'github', 'roadmap']
-        : ['global-dag', 'fsrs', 'drills', 'overview', 'library', 'inbox', 'progress', 'papers', 'github', 'roadmap', 'publish'];
+        ? ['home', 'global-dag', 'fsrs', 'drills', 'overview', 'library', 'papers', 'github', 'roadmap']
+        : ['home', 'global-dag', 'fsrs', 'drills', 'overview', 'library', 'inbox', 'progress', 'papers', 'github', 'roadmap', 'publish'];
       if (allowed.includes(v)) {
         return navigateToUtility(v);
       }
     }
-    return navigateToUtility('global-dag');
+    return navigateToUtility(IS_PUBLIC_READER ? 'home' : 'global-dag');
   };
 
   if (!IS_STATIC) {

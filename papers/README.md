@@ -1,6 +1,6 @@
-# 核心与前沿论文精读 & 实验复现库（已融通进六阶段学习体系）
+# 核心与前沿论文精读 & 实验复现库（已融通进八阶段 66 节点学习体系）
 
-> **融通说明**：本库精选的 **35 篇 AI Infra × Agent Infra 顶会论文与权威工程文**（2025–2026 前沿 + 经典奠基）已**全部拆解融通进对应学习节点的 `§4 融通精讲`** 中，并打通了节点内原生「已读勾选」同步。  
+> **融通说明**：本库精选的 **55 篇 AI Infra × Agent Infra 顶会论文与权威工程文**（2025–2026 前沿 + Transformer/编译器奠基 + AI/Agent 系统经典，覆盖全部 8 阶段 66 节点）已**全部拆解融通进对应学习节点的 `§4 融通精讲`** 中，并打通了节点内原生「已读勾选」同步。  
 > **用法**：
 > 1. 日常学到任意节点时，可直接在**节点学习台顶部面板**查看并勾选关联论文，进度自动与本表实时双向同步；
 > 2. 点击下表「对应节点」链接即可一键跳入该节点精讲与单卡/本地复现 Lab；写深度推导可点右上角 **`+ 新建论文精读`**。
@@ -25,10 +25,25 @@
 | **P0** | NeurIPS 2024 (Spotlight) | **FlashAttention-3**: *Fast and Accurate Attention with Asynchrony and Low-precision* (`arXiv:2407.08608`) · [Dao-AILab/flash-attention](https://github.com/Dao-AILab/flash-attention) | [`flash-attention`](../04-ai-infra-advanced/flash-attention/index.md) | 对比 FA-2 与 FA-3 Producer-Consumer 异步流水线思想；在单卡复现块级 FP8 量化引入离群值误差 vs Hadamard 不相干变换降误差 | `[ ]` |
 | **P1** | ICLR 2025 | **OpenHands**: *An Open Platform for AI Software Developers as Generalist Agents* (`arXiv:2407.16741`) · [OpenHands/OpenHands](https://github.com/OpenHands/OpenHands) | [`minimal-harness`](../01-agent-infra-basics/minimal-harness/index.md) / [`container-sandbox`](../02-agent-infra-advanced/container-sandbox/index.md) | 对比 OpenHands 完整事件流运行时与 `SWE-agent/mini-swe-agent`（~100 行纯 bash 循环）在本地沙箱任务上的复杂度与成功率权衡 | `[ ]` |
 | **P1** | ICLR 2025 | **ThunderKittens**: *Simple, Fast, and Adorable AI Kernels* · [HazyResearch/thunderkittens](https://github.com/HazyResearch/thunderkittens) | [`cuda-gemm-opt`](../04-ai-infra-advanced/cuda-gemm-opt/index.md) | 研读 Tile-centric 编程抽象如何用极少代码逼近 CUTLASS 性能，对比 Triton 与 CUDA 编程范式差异 | `[ ]` |
+| **P0** | OCP / NVIDIA 2023–2025 | **Microscaling Data Formats (OCP MX / NVFP4)**: *Microscaling Data Formats for Deep Learning* (`arXiv:2310.10537`) & *Blackwell NVFP4 Technical Brief* | [`blackwell-cute-fp4`](../04-ai-infra-advanced/blackwell-cute-fp4/index.md) / [`computer-bits-mem`](../00a-zero-foundations/computer-bits-mem/index.md) | 手写 MXFP4（$k=32$，E8M0 共享指数）与 NVFP4（$k=16$，FP8 E4M3 缩放）量化反量化器，量化对比 4.25 vs 4.5 bpw 显存与离群值信噪比 SNR | `[ ]` |
+| **P0** | Google DeepMind 2025 | **CaMeL**: *Defeating Prompt Injections by Design* (`arXiv:2503.18813`) | [`agent-security-redteam`](../02-agent-infra-advanced/agent-security-redteam/index.md) / [`tool-gateway`](../01-agent-infra-basics/tool-gateway/index.md) | 复现 Privileged LLM（控制流规划）与 Quarantined LLM（不可信数据提取）双面隔离 + 数据污点能力令牌（Capability），拦截间接注入外泄 | `[ ]` |
+| **P0** | 2024–2025 (Spec) | **MCP & A2A Protocol Specifications**: *Model Context Protocol* & *Agent2Agent Protocol* · [modelcontextprotocol/modelcontextprotocol](https://github.com/modelcontextprotocol/modelcontextprotocol) · [a2aproject/A2A](https://github.com/a2aproject/A2A) | [`mcp-protocol`](../01-agent-infra-basics/mcp-protocol/index.md) / [`a2a-interop-protocol`](../02-agent-infra-advanced/a2a-interop-protocol/index.md) | 手写 stdio / Streamable-HTTP JSON-RPC 2.0 MCP Server 与 `/.well-known/agent.json` A2A 异步 Task 状态机，打通纵向工具与横向跨智能体互操作 | `[ ]` |
 
 ---
 
-## 二、AI Infra 不可绕过的经典奠基论文（阶段 3~4）
+## 二、Transformer 奠基与编译器基石论文（阶段 0A~0C）
+
+| 优先级 | 会议 / 年份 | 论文标题与官方仓库 | 对应节点 | 单卡 / 本地实验复现切入点 | 已读 |
+| :---: | :---: | :--- | :--- | :--- | :---: |
+| **P0** | NeurIPS 2017 | **Attention Is All You Need**: *Transformer Architecture* (`arXiv:1706.03762`) | [`self-attention-rope`](../00b-llm-from-scratch/self-attention-rope/index.md) / [`modern-transformer`](../00b-llm-from-scratch/modern-transformer/index.md) | 纯 PyTorch CPU 从零手写缩放点积因果多头自注意力，复现缺失 $1/\sqrt{d_k}$ 缩放时的 Softmax 梯度消失与未来 Token 泄露单测 | `[ ]` |
+| **P0** | Neurocomputing '24 / arXiv '21 | **RoFormer (RoPE)**: *Enhanced Transformer with Rotary Position Embedding* (`arXiv:2104.09864`) | [`self-attention-rope`](../00b-llm-from-scratch/self-attention-rope/index.md) | 用二维复数旋转实现 RoPE，数值验证内积仅依赖相对距离 $(m-n)$ 的不变性，并对比 NTK-aware / YaRN 长上下文外推退化曲线 | `[ ]` |
+| **P0** | EMNLP 2023 | **GQA**: *Training Generalized Multi-Query Transformer Models from Multi-Head Checkpoints* (`arXiv:2305.13245`) | [`modern-transformer`](../00b-llm-from-scratch/modern-transformer/index.md) / [`kv-cache-phases`](../03-ai-infra-basics/kv-cache-phases/index.md) | 对比 MHA / GQA / MQA 在同参数量下的单 Token KV 字节数压缩倍数与单卡 Decode 带宽吞吐曲线，复现头均值池化转换 | `[ ]` |
+| **P0** | NeurIPS 2022 | **Chinchilla**: *Training Compute-Optimal Large Language Models* (`arXiv:2203.15556`) | [`mini-llm-train-gen`](../00b-llm-from-scratch/mini-llm-train-gen/index.md) / [`data-pipeline-stability`](../04-ai-infra-advanced/data-pipeline-stability/index.md) | 复现 $C \approx 6ND$ 与 $D \approx 20N$ 等算力轮廓线计算器，量化对比“训练算力最优”与“Llama-3 推理过训练”的总拥有成本拐点 | `[ ]` |
+| **P0** | ASPLOS 2024 | **PyTorch 2 (TorchDynamo & TorchInductor)**: *Faster Machine Learning Through Dynamic Python Bytecode Transformation and Graph Compilation* · [pytorch/pytorch](https://github.com/pytorch/pytorch) | [`torch-compile-stack`](../00-foundations/torch-compile-stack/index.md) / [`pytorch-profiler`](../00-foundations/pytorch-profiler/index.md) | 用 `TORCH_LOGS="graph_breaks,output_code"` 诊断 `torch.compile` 的 FX 图捕获、常见 Graph Break 诱因与 Inductor 融合内核的 HBM 流量节省 | `[ ]` |
+
+---
+
+## 三、AI Infra 核心系统与集群扩展论文（阶段 3~4）
 
 | 优先级 | 会议 / 年份 | 论文标题与官方仓库 | 对应节点 | 单卡 / 本地实验复现切入点 | 已读 |
 | :---: | :---: | :--- | :--- | :--- | :---: |
@@ -40,17 +55,25 @@
 | **P0** | OSDI 2024 | **Parrot**: *Efficient Serving of LLM-based Applications with Semantic Variables* · [microsoft/ParrotServe](https://github.com/microsoft/ParrotServe) | [`agentic-prefix-kv`](../05-capstone-and-internship/agentic-prefix-kv/index.md) / [`multi-agent-orch`](../02-agent-infra-advanced/multi-agent-orch/index.md) | 复现多步 Agent DAG 感知调度思路：识别共享前缀子任务并做聚合路由，对比朴素先来先服务延迟 | `[ ]` |
 | **P0** | 2024 | **XGrammar**: *Flexible and Efficient Structured Generation Engine for LLMs* · [mlc-ai/xgrammar](https://github.com/mlc-ai/xgrammar) | [`constrained-decoding`](../05-capstone-and-internship/constrained-decoding/index.md) | 手写词表预处理 + 上下文无关掩码缓存 Demo，并在单卡 vLLM/SGLang 实测开启 XGrammar JSON 约束的吞吐开销 | `[ ]` |
 | **P0** | NeurIPS 2022 / ICLR 2024 | **FlashAttention-1 & 2**: *Fast and Memory-Efficient Exact Attention with IO-Awareness* · [Dao-AILab/flash-attention](https://github.com/Dao-AILab/flash-attention) | [`flash-attention`](../04-ai-infra-advanced/flash-attention/index.md) | 用 Triton 从零写出 Online Softmax + Causal FlashAttention-2 Forward，复现 1K→8K 序列显存线性增长与加速比曲线 | `[ ]` |
+| **P0** | 2023 (HazyResearch / PyTorch) | **FlashDecoding**: *Fast Large Language Model Decoding with Flash-Decoding* · [Dao-AILab/flash-attention](https://github.com/Dao-AILab/flash-attention) | [`flash-attention`](../04-ai-infra-advanced/flash-attention/index.md) / [`kv-cache-phases`](../03-ai-infra-basics/kv-cache-phases/index.md) | 用 Triton 实现 Split-K KV 序列切分并行 Attention 与 LogSumExp 归约，复现长上下文低 Batch Decode 下 SM 利用率跃升曲线 | `[ ]` |
+| **P0** | arXiv 2024.05 | **DeepSeek-V2 (MLA)**: *A Strong, Economical, and Efficient Mixture-of-Experts Language Model* (`arXiv:2405.04434`) · [deepseek-ai/DeepSeek-V2](https://github.com/deepseek-ai/DeepSeek-V2) | [`kv-cache-phases`](../03-ai-infra-basics/kv-cache-phases/index.md) / [`moe-cp-scaling`](../04-ai-infra-advanced/moe-cp-scaling/index.md) | 手写 Multi-Head Latent Attention (MLA) 低秩联合 KV 压缩与权重矩阵吸收推导，量化对比 MHA/GQA 与 MLA 超过 90% 的 KV 显存节省 | `[ ]` |
 | **P0** | SC 2020 | **ZeRO**: *Memory Optimizations Toward Training Trillion Parameter Models* · [microsoft/DeepSpeed](https://github.com/microsoft/DeepSpeed) | [`train-memory-zero`](../04-ai-infra-advanced/train-memory-zero/index.md) | 单卡跑 120M~300M GPT 精确核对 $16\Psi$ 静态显存 + 激活重计算，并手写 ZeRO-1/2/3 分片通信量仿真对比 | `[ ]` |
-| **P0** | SC 2021 / MLSys 2023 | **Megatron-LM**（TP / 1F1B PP / Sequence Parallelism & Selective Recomputation）· [NVIDIA/Megatron-LM](https://github.com/NVIDIA/Megatron-LM) | [`nccl-3d-parallel`](../04-ai-infra-advanced/nccl-3d-parallel/index.md) | 单机多进程（`gloo`）手写 ColumnParallel + RowParallel Linear 与单卡完全对齐梯度；画 1F1B vs GPipe 激活显存对比 | `[ ]` |
+| **P0** | VLDB 2023 | **PyTorch FSDP / FSDP2**: *Experiences on Scaling Fully Sharded Data Parallel* (`arXiv:2304.11277`) · [pytorch/torchtitan](https://github.com/pytorch/torchtitan) | [`train-memory-zero`](../04-ai-infra-advanced/train-memory-zero/index.md) / [`nccl-3d-parallel`](../04-ai-infra-advanced/nccl-3d-parallel/index.md) | 对比 FSDP1 `FlatParameter` 与 FSDP2 per-parameter `DTensor` 切分差异，在单机多进程实测 Prefetch All-Gather 通信重叠与峰值显存 | `[ ]` |
+| **P0** | SC 2021 / MLSys 2023 | **Megatron-LM**（TP / 1F1B PP / 3D Parallelism）· [NVIDIA/Megatron-LM](https://github.com/NVIDIA/Megatron-LM) | [`nccl-3d-parallel`](../04-ai-infra-advanced/nccl-3d-parallel/index.md) | 单机多进程（`gloo`）手写 ColumnParallel + RowParallel Linear 与单卡完全对齐梯度；画 1F1B vs GPipe 激活显存对比 | `[ ]` |
+| **P0** | MLSys 2023 | **Sequence Parallelism & Selective Activation Recomputation**: *Reducing Activation Recomputation in Large Transformer Models* (`arXiv:2205.05198`) · [NVIDIA/Megatron-LM](https://github.com/NVIDIA/Megatron-LM) | [`nccl-3d-parallel`](../04-ai-infra-advanced/nccl-3d-parallel/index.md) / [`train-memory-zero`](../04-ai-infra-advanced/train-memory-zero/index.md) | 精确核对 Transformer 激活显存公式 $sbh(34 + 5as/h)$，对比全重计算与仅重算高显存/低 FLOPs 的 Attention 算子，并验证 TP+SP 零额外通信拆解 | `[ ]` |
+| **P0** | arXiv 2024.10 | **Liger-Kernel**: *Efficient Triton Kernels for LLM Training* (`arXiv:2410.10989`) · [linkedin/Liger-Kernel](https://github.com/linkedin/Liger-Kernel) | [`triton-kernels`](../03-ai-infra-basics/triton-kernels/index.md) / [`blackwell-cute-fp4`](../04-ai-infra-advanced/blackwell-cute-fp4/index.md) | 复现分块 Fused Linear Cross-Entropy 与融合 RMSNorm/RoPE/SwiGLU，在 128K+ 大词表训练中实测峰值显存直降 60%+ 与吞吐收益 | `[ ]` |
 | **P0** | MLSys 2024 | **AWQ**: *Activation-aware Weight Quantization for LLM Compression and Acceleration* · [mit-han-lab/llm-awq](https://github.com/mit-han-lab/llm-awq) | [`quant-spec-decode`](../04-ai-infra-advanced/quant-spec-decode/index.md) | 单卡实测同一模型 BF16 vs W4A16 (AWQ) 在 `batch=1 / 4 / 16 / 64` 下的 Decode 速度曲线，亲手找出反量化收益拐点 | `[ ]` |
 | **P1** | ICML 2023 | **SmoothQuant**: *Accurate and Efficient Post-Training Quantization for LLMs* · [mit-han-lab/smoothquant](https://github.com/mit-han-lab/smoothquant) | [`quant-spec-decode`](../04-ai-infra-advanced/quant-spec-decode/index.md) | 在单卡小模型上统计各层线性投影的激活通道最大值分布，复现平滑因子 $s_j$ 将激活离群值迁移到权重的误差对比 | `[ ]` |
 | **P0** | ICML 2023 | **Speculative Decoding**: *Fast Inference from Transformers via Speculative Decoding* | [`quant-spec-decode`](../04-ai-infra-advanced/quant-spec-decode/index.md) | 单卡用 0.5B Draft + 3B Target 亲手实现修改版拒绝采样，实测不同接受率 $\alpha$ 和步长 $\gamma$ 下的真实加速比 | `[ ]` |
+| **P1** | MLSys 2024 | **S-LoRA & Punica**: *Serving Thousands of Concurrent LoRA Adapters* (`arXiv:2311.03285`) · [S-LoRA/S-LoRA](https://github.com/S-LoRA/S-LoRA) | [`cluster-routing-epd`](../04-ai-infra-advanced/cluster-routing-epd/index.md) / [`vllm-sglang-lab`](../03-ai-infra-basics/vllm-sglang-lab/index.md) | 手写 Segmented Gather Matrix-Vector (SGMV) 异构多 LoRA 批合并计算仿真，对比共享 Base 权重统一批处理 vs 逐 LoRA 串行执行的吞吐差距 | `[ ]` |
+| **P1** | 2023–2025 (OSS) | **llama.cpp & K-Quants (GGUF)**: *LLM Inference in C/C++ with Block-wise Mixed-Precision K-Quants* · [ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp) | [`edge-llamacpp-gguf`](../03-ai-infra-basics/edge-llamacpp-gguf/index.md) | 手写 GGUF Q4_K / Q8_0 超级块双级缩放量化编解码器，本地实测 `mmap` 零拷贝内存映射与 CPU-GPU MoE 专家层混合卸载吞吐 | `[ ]` |
 | **P1** | ICLR 2024 | **Ring Attention**: *Blockwise Transformers for Near-Infinite Context* | [`moe-cp-scaling`](../04-ai-infra-advanced/moe-cp-scaling/index.md) | 单机 4 进程模拟 Causal Ring Attention，复现「顺序切分严重负载不均」vs「ZigZag 切分均衡负载」的计算步数对比 | `[ ]` |
+| **P0** | NSDI 2024 | **MegaScale**: *Scaling Large Language Model Training to More Than 10,000 GPUs* (`arXiv:2402.15627`) | [`cluster-net-fault-k8s`](../04-ai-infra-advanced/cluster-net-fault-k8s/index.md) / [`nsys-ncu-cluster`](../04-ai-infra-advanced/nsys-ncu-cluster/index.md) | 复现万卡训练有效训练时间率（ETTR）与故障恢复时间模型，手写两阶段异步 Checkpoint 持久化与 Straggler 心跳诊断模拟器 | `[ ]` |
 | **P1** | CACM 2009 | **Roofline**: *An Insightful Visual Performance Model for Multicore Architectures* | [`roofline-arithmetic`](../03-ai-infra-basics/roofline-arithmetic/index.md) | 实测本机 NVIDIA GPU 显存带宽和 FP16 Tensor Core 算力，把 6 种基础算子打点到自绘 Roofline 图上 | `[ ]` |
 
 ---
 
-## 三、Agent Infra 经典论文与权威工程实践（阶段 1~2）
+## 四、Agent Infra 核心系统、评测与安全论文（阶段 1~2）
 
 | 优先级 | 会议 / 年份 | 论文 / 工程文与开源参考 | 对应节点 | 本地实验复现切入点 | 已读 |
 | :---: | :---: | :--- | :--- | :--- | :---: |
@@ -58,12 +81,16 @@
 | **P0** | ICLR 2024 | **SWE-bench** & **SWE-agent / mini-swe-agent** · [SWE-agent/mini-swe-agent](https://github.com/SWE-agent/mini-swe-agent) | [`eval-harness-ci`](../02-agent-infra-advanced/eval-harness-ci/index.md) / [`minimal-harness`](../01-agent-infra-basics/minimal-harness/index.md) | 精读 `mini-swe-agent` 核心 ~100 行代码，用你的安全沙箱搭建 20 题本地 Python Bug 修复终态单测 Eval Harness | `[ ]` |
 | **P0** | 2024 / 2025 | **τ-bench / τ²-bench**: *A Benchmark for Tool-Agent-User Interaction* · [sierra-research/tau-bench](https://github.com/sierra-research/tau-bench) | [`eval-harness-ci`](../02-agent-infra-advanced/eval-harness-ci/index.md) | 在本地评测集上为每题跑 $k=3$ 次，复现并分析 `pass@3` 与 `pass^3` 的巨大落差及失败根因分类 | `[ ]` |
 | **P0** | 2024–2025 (Anthropic) | *Building Effective Agents* / *Effective Context Engineering* / *Multi-Agent Research System* / *Demystifying Evals* | [`agent-loop-fsm`](../01-agent-infra-basics/agent-loop-fsm/index.md) / [`context-compiler`](../01-agent-infra-basics/context-compiler/index.md) / [`multi-agent-orch`](../02-agent-infra-advanced/multi-agent-orch/index.md) / [`eval-harness-ci`](../02-agent-infra-advanced/eval-harness-ci/index.md) | 逐条落进你的 `mini_harness`：显式状态机、大输出外置句柄、Supervisor-Worker 扇出背压与误差分析 | `[ ]` |
+| **P0** | ICML 2024 | **CodeAct**: *Executable Code Actions Elicit Better LLM Agents* (`arXiv:2402.01030`) · [xingyaoww/code-act](https://github.com/xingyaoww/code-act) | [`codeact-agent-paradigm`](../01-agent-infra-basics/codeact-agent-paradigm/index.md) | 在本地 AST 白名单沙箱中对比传统 JSON 单步工具调用与 Python CodeAct 组合控制流（循环/过滤/聚合）在多跳任务上的轮次与 Token 节省 | `[ ]` |
+| **P0** | NeurIPS 2024 | **AgentDojo**: *A Dynamic Environment to Evaluate Prompt Injection Attacks and Defenses for LLM Agents* (`arXiv:2406.13352`) · [ethz-spylab/agentdojo](https://github.com/ethz-spylab/agentdojo) | [`agent-security-redteam`](../02-agent-infra-advanced/agent-security-redteam/index.md) / [`eval-harness-ci`](../02-agent-infra-advanced/eval-harness-ci/index.md) | 构造含间接提示词注入的邮件/工单沙箱评测场景，量化绘制不同防御策略的「良性任务完成率 (Utility)」与「攻击成功率 (ASR)」Pareto 曲线 | `[ ]` |
+| **P0** | NeurIPS 2024 / ICLR 2024 | **OSWorld & WebArena / Browser-Use**: *Benchmarking Multimodal Agents for Real Computer & Web Environments* · [xlang-ai/OSWorld](https://github.com/xlang-ai/OSWorld) · [browser-use/browser-use](https://github.com/browser-use/browser-use) | [`browser-computer-use`](../02-agent-infra-advanced/browser-computer-use/index.md) | 对比纯像素截图 Grounding 与 Accessibility Tree (AXTree) 语义压缩在多步网页/桌面操作任务上的 Token 开销、元素定位准确率与耗时 | `[ ]` |
+| **P1** | NeurIPS 2023 / 2024 | **Toolformer & Gorilla**: *Language Models Can Teach Themselves to Use Tools* & *LLM Connected with Massive APIs (BFCL)* · [ShishirPatil/gorilla](https://github.com/ShishirPatil/gorilla) | [`structured-tool-call`](../01-agent-infra-basics/structured-tool-call/index.md) | 本地复现 BFCL 风格的 Function Calling 评测子集（单调用/并行调用/拒答），对比 Prompt 注入 Schema 与 Pydantic 校验回环重试的 AST 准确率 | `[ ]` |
 | **P1** | 2023 | **MemGPT**: *Towards LLMs as Operating Systems* · [letta-ai/letta](https://github.com/letta-ai/letta) | [`hybrid-memory`](../01-agent-infra-basics/hybrid-memory/index.md) | 用 SQLite FTS5 + 向量 RRF 复现工作内存与外部持久化记忆的换入换出，量化对比 Recall@5 | `[ ]` |
 | **P1** | ICLR 2023 | **ReAct**: *Synergizing Reasoning and Acting in Language Models* | [`agent-loop-fsm`](../01-agent-infra-basics/agent-loop-fsm/index.md) | 对比无工具纯 CoT vs ReAct 循环在多步工具查询任务上的幻觉率与步数开销 | `[ ]` |
 
 ---
 
-## 四、推荐论文复现最小闭环（避免光看不动手）
+## 五、推荐论文复现最小闭环（避免光看不动手）
 
 1. **先读三遍重点**：第 1 遍只看 Abstract + Intro + 架构图（搞清瓶颈）；第 2 遍精推导核心公式与系统调度图；第 3 遍翻官方 GitHub 对应核心文件。
 2. **用单卡复现「核心主张」而非复现整篇论文全部大集群表格**：例如读 *Mooncake* / *Continuum* 不需要 100 张 H100——在单张显卡上构造多轮工具等待负载，照样能精准复现“KV 驱逐重算 vs 保留/卸载”的延迟曲线！

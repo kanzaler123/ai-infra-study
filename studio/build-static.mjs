@@ -32,7 +32,7 @@ const DIST_DIR = path.join(WORKSPACE_ROOT, 'dist');
 const CACHE_DIR = path.join(STUDIO_ROOT, '.cache');
 const CACHE_FILE = path.join(CACHE_DIR, 'build-cache.json');
 const RENDER_WORKER_URL = new URL('./lib/render-worker.mjs', import.meta.url);
-const CACHE_SCHEMA_VERSION = 2;
+const CACHE_SCHEMA_VERSION = 3;
 
 const CLEAN_BUILD = process.argv.includes('--clean');
 

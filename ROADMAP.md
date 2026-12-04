@@ -1,23 +1,23 @@
 # AI Infra × Agent Infra 双轨全局学习路线图（0→100 · 8 阶段 66 节点）
 
-> **全人群 0→100 入口**：本路线图不再预设你已经掌握 Python、PyTorch 或 Transformer！**纯零基础同学**可从 **阶段 0A（0→20）→ 阶段 0B（20→40）** 一路手写微梯度、BPE 与 Mini-LLM 起跑，全部前置与核心实验均为 **Tier 0 纯 CPU 零下载可跑**（在线静态版还支持浏览器 Pyodide WASM 免安装直接跑测）；**有工程或算法基础的同学**可先用 Studio 3.0 内置的 **「3 分钟起跑线诊断（Placement Diagnostic）」** 精准定位起跑点、直接跳级进入目标轨道！  
+> **全人群 0→100 入口**：本路线图不预设你已经掌握 Python、PyTorch 或 Transformer！**纯零基础学习者**可从 **阶段 0A（0→20）→ 阶段 0B（20→40）** 一路手写微梯度、BPE 与 Mini-LLM 起跑，全部 66 个节点的内置核心实验均为 **Tier 0 纯 CPU 零下载可跑**（在线静态版 [Study Studio 4.0](https://kanzaler123.github.io/ai-infra-study/) 还支持浏览器 **Pyodide WASM 免安装直接跑测**）；**有工程或算法基础的同学**可先用顶栏 **「🧭 3 分钟起跑线诊断（Placement Diagnostic）」** 精准定位起跑点、直接跳级进入目标轨道！  
 > **双轨并行 + 跨阶段全局 DAG 原则**：
 > - **起跑梯 → 双轨并行 → 融合交付**：`0A（工程启蒙）→ 0B（手写 LLM）→ 0C（系统底层与 torch.compile）` 之后，**Agent Infra 轨（阶段 1 → 阶段 2）**与 **AI Infra 轨（阶段 3 → 阶段 4）完全可以并行或交替推进**，最终在 **阶段 5（跨方向融合、生产飞轮与实习冲刺）** 汇合，并分别沉淀为 [`projects/mini-llm-stack/`](./projects/mini-llm-stack/README.md)（36 模块）与 [`projects/mini-agent-os/`](./projects/mini-agent-os/README.md)（36 模块）两大渐进式集成工程；
-> - **兼容展示站同构契约**：每个节点同时维护两类前置——`prereqs`（阶段内硬前置，严格保持 3 层、每层 ≤ 4 卡、零环、零跨多层跳边，支持单向蒸馏至展示站）与 `crossPrereqs`（跨阶段真实前置，组成 **8 阶段 · 66 节点全局知识依赖网**）；
-> - **Study Studio 3.0 认知倍增引擎**：全部 66 个节点均具备 `§0 5 分钟零基础直觉`（L0）、66/66 Red→Green Kata、20 套交互式模拟器（覆盖 30 节点）、FSRS-4.5 间隔复习、12 类定量速算闯关、闭卷费曼与 AI 苏格拉底考官、107 词悬浮词典及 36+ 顶级开源项目四件套吸收卡。
+> - **严格 DAG 同构契约**：每个节点同时维护两类前置——`prereqs`（阶段内硬前置，严格保持 3 层、每层 ≤ 4 卡、零环、零跨多层跳边）与 `crossPrereqs`（跨阶段真实前置），组成 **8 阶段 · 66 节点 · 127 条依赖边（65 内边 + 62 跨边）的全局无环知识网**；
+> - **Study Studio 4.0 认知倍增引擎**：全部 66 个节点均已升级为 **7 大支柱 DDIA 专著级章节**（`§0` 零基础直觉与常见误区 + 数学推演 + 架构决策树 + 生产战例 + 行级源码解剖 + Staff 级面试题），配套 **66/66 Red→Green TDD Kata & 故障注入演练**、**26 套零依赖交互式模拟器（覆盖 41 个核心节点）**、**18 类参数化定量速算闯关**、**FSRS-4.5 间隔复习 + Anki 导出**、**闭卷费曼与 AI 苏格拉底考官**、**225+ 全栈术语悬浮词典**、**46+ 顶级开源项目源码四件套吸收卡**与 **55 篇核心与 2025–2026 前沿论文精读映射**。
 
 ---
 
 ## 零、3 分钟起跑线诊断（有基础同学快速跳级通道）
 
-打开 Study Studio 2.0 后点击顶栏 **「🧭 3 分钟测我的起跑线」**，系统会根据你的背景自动推荐跳级路线；你也可直接对照下表自助定级：
+打开 [Study Studio 4.0](https://kanzaler123.github.io/ai-infra-study/)（或本地运行 `npm run studio`）后点击顶栏 **「🧭 3 分钟测我的起跑线」**，系统会根据你的背景自动推荐跳级路线；你也可直接对照下表自助定级：
 
 | 当前背景画像 | 建议起跑阶段 | 快速校验 / 跳级方式 | 推荐推进路线 |
 | :--- | :---: | :--- | :--- |
-| **纯零基础 / 非科班转行 / 刚学完基础语法** | **阶段 0A** (`00a-zero-foundations`) | 按顺序从 `shell-git-uv` 敲起，用 L0 卡片 + 悬浮词典消除术语墙 | `0A → 0B → 0C → 1/3 → 2/4 → 5` |
+| **纯零基础 / 非科班转行 / 刚学完基础语法** | **阶段 0A** (`00a-zero-foundations`) | 按顺序从 `shell-git-uv` 敲起，用 L0 卡片 + 225+ 悬浮词典消除术语墙 | `0A → 0B → 0C → 1/3 → 2/4 → 5` |
 | **会写 Python 工程，但没手写过 Autograd / BPE / Transformer** | **阶段 0B** (`00b-llm-from-scratch`) | 速过 `0A` 的 `computer-bits-mem` / `cpu-gpu-mental` 测试后直接开 0B | `0B → 0C → 1/3 → 2/4 → 5` |
 | **已掌握 PyTorch & Transformer，缺高并发/Linux/CUDA 底层系统感** | **阶段 0C** (`00-foundations`) | 按需补左支（Agent）/ 中支（沙箱）/ 右支（AI Infra） | `0C → (1→2) ∥ (3→4) → 5` |
-| **做过 Agent 应用或微调，主攻大厂 AI/Agent Infra 实习冲刺** | **阶段 1 或 3**（直切主轨） | 先跑 `python scripts/run-labs.py --stage 00-foundations` 查漏，再直入主轨与阶段 5 融合 | `(1→2) ∥ (3→4) → 5` |
+| **做过 Agent 应用或微调，主攻大厂 AI/Agent Infra 实习或社招冲刺** | **阶段 1 或 3**（直切主轨） | 先跑 `python scripts/run-labs.py --stage 00-foundations` 查漏，再直入主轨与阶段 5 融合 | `(1→2) ∥ (3→4) → 5` |
 
 ---
 
@@ -76,7 +76,7 @@ flowchart TD
 ---
 
 ### 阶段 0B · 数学直觉与手写 LLM（[`00b-llm-from-scratch/`](./00b-llm-from-scratch/README.md) · 6 节点 · `2 → 2 → 2`）
-> **起跑定位（20→40）**：吸收 `karpathy/micrograd`、`karpathy/nanoGPT`、`rasbt/LLMs-from-scratch` 与 `Stanford CS336 Assignment 1` 精华，用纯 CPU 从矩阵直觉一路手写出完整现代 Transformer（RMSNorm + SwiGLU + RoPE + GQA）训练与采样闭环，彻底祛魅黑盒。
+> **起跑定位（20→40）**：吸收 `karpathy/micrograd`、`karpathy/nanoGPT`、`karpathy/nanochat`、`rasbt/LLMs-from-scratch` 与 `Stanford CS336 Assignment 1` 精华，用纯 CPU 从矩阵直觉一路手写出完整现代 Transformer（RMSNorm + SwiGLU + RoPE + GQA）训练与采样闭环，彻底祛魅黑盒。
 
 | 层 (`stageOrder`) | `order` | 节点 `id` | 标题 | 硬前置 (`prereqs`) | 验收目标 (`deliverable`) |
 | :---: | :---: | :--- | :--- | :--- | :--- |
@@ -106,7 +106,7 @@ flowchart TD
 ---
 
 ### 阶段 1 · Agent Infra 入门（[`01-agent-infra-basics/`](./01-agent-infra-basics/README.md) · 8 节点 · `3 → 3 → 2`）
-> **阶段核心参考仓库**：`shareAI-lab/learn-claude-code`、`modelcontextprotocol/python-sdk`、`openai/openai-agents-python`、`google/adk-python`、`huggingface/smolagents`
+> **阶段核心参考仓库**：`shareAI-lab/learn-claude-code`、`SWE-agent/mini-swe-agent`、`modelcontextprotocol/python-sdk`、`openai/openai-agents-python`、`google/adk-python`、`huggingface/smolagents`、`letta-ai/letta`
 
 | 层 (`stageOrder`) | `order` | 节点 `id` | 标题 | 硬前置 (`prereqs`) | 验收目标 (`deliverable`) |
 | :---: | :---: | :--- | :--- | :--- | :--- |
@@ -122,7 +122,7 @@ flowchart TD
 ---
 
 ### 阶段 2 · Agent Infra 进阶（[`02-agent-infra-advanced/`](./02-agent-infra-advanced/README.md) · 10 节点 · `3 → 4 → 3`）
-> **阶段核心参考仓库**：`temporalio/sdk-python`、`langchain-ai/langgraph`、`a2aproject/A2A`、`firecracker-microvm/firecracker`、`e2b-dev/e2b`、`opensandbox-group/OpenSandbox`、`browser-use/browser-use`、`langfuse/langfuse`、`UKGovernmentBEIS/inspect_ai`
+> **阶段核心参考仓库**：`temporalio/sdk-python`、`langchain-ai/langgraph`、`a2aproject/A2A`、`firecracker-microvm/firecracker`、`e2b-dev/e2b`、`opensandbox-group/OpenSandbox`、`google/gvisor`、`browser-use/browser-use`、`langfuse/langfuse`、`UKGovernmentBEIS/inspect_ai`
 
 | 层 (`stageOrder`) | `order` | 节点 `id` | 标题 | 硬前置 (`prereqs`) | 验收目标 (`deliverable`) |
 | :---: | :---: | :--- | :--- | :--- | :--- |
@@ -140,7 +140,7 @@ flowchart TD
 ---
 
 ### 阶段 3 · AI Infra 入门（[`03-ai-infra-basics/`](./03-ai-infra-basics/README.md) · 8 节点 · `2 → 3 → 3`）
-> **阶段核心参考仓库**：`stanford-cs336/lectures`、`srush/triton-puzzles`、`linkedin/Liger-Kernel`、`gpu-mode/lectures`、`GeeeekExplorer/nano-vllm`、`sgl-project/mini-sglang`、`ggml-org/llama.cpp`、`bojieli/ai-infra-book`
+> **阶段核心参考仓库**：`stanford-cs336/lectures`、`srush/triton-puzzles`、`linkedin/Liger-Kernel`、`gpu-mode/lectures`、`GeeeekExplorer/nano-vllm`、`sgl-project/mini-sglang`、`vllm-project/vllm`、`flashinfer-ai/flashinfer`、`ggml-org/llama.cpp`、`bojieli/ai-infra-book`
 
 | 层 (`stageOrder`) | `order` | 节点 `id` | 标题 | 硬前置 (`prereqs`) | 验收目标 (`deliverable`) |
 | :---: | :---: | :--- | :--- | :--- | :--- |
@@ -156,7 +156,7 @@ flowchart TD
 ---
 
 ### 阶段 4 · AI Infra 进阶（[`04-ai-infra-advanced/`](./04-ai-infra-advanced/README.md) · 12 节点 · `4 → 4 → 4`）
-> **阶段核心参考仓库**：`jax-ml/scaling-book`、HF *Ultra-Scale Playbook*、`NVIDIA/cutlass`、`pytorch/torchtitan`、`pytorch/ao`、`NVIDIA/TensorRT-LLM`、`ai-dynamo/dynamo`、`llm-d/llm-d`、`NVIDIA/Megatron-LM`
+> **阶段核心参考仓库**：`jax-ml/scaling-book`、HF *Ultra-Scale Playbook*、`NVIDIA/cutlass`、`Dao-AILab/flash-attention`、`pytorch/torchtitan`、`pytorch/ao`、`NVIDIA/TensorRT-LLM`、`ai-dynamo/dynamo`、`llm-d/llm-d`、`NVIDIA/Megatron-LM`、`deepseek-ai/DeepEP`
 
 | 层 (`stageOrder`) | `order` | 节点 `id` | 标题 | 硬前置 (`prereqs`) | 验收目标 (`deliverable`) |
 | :---: | :---: | :--- | :--- | :--- | :--- |
@@ -176,7 +176,7 @@ flowchart TD
 ---
 
 ### 阶段 5 · 融合项目 / 实习准备（[`05-capstone-and-internship/`](./05-capstone-and-internship/README.md) · 8 节点 · `3 → 3 → 2`）
-> **阶段核心参考仓库**：`sgl-project/sglang`、`LMCache/LMCache`、`kvcache-ai/Mooncake`、`mlc-ai/xgrammar`、`volcengine/verl`、`inclusionAI/AReaL`、`THUDM/slime`、`NovaSky-AI/SkyRL`、`meta-pytorch/torchforge`、`PrimeIntellect-ai/prime-rl`
+> **阶段核心参考仓库**：`sgl-project/sglang`、`LMCache/LMCache`、`kvcache-ai/Mooncake`、`Hanchenli/vllm-continuum`、`mlc-ai/xgrammar`、`volcengine/verl`、`inclusionAI/AReaL`、`THUDM/slime`、`NovaSky-AI/SkyRL`、`meta-pytorch/torchforge`、`PrimeIntellect-ai/prime-rl`
 
 | 层 (`stageOrder`) | `order` | 节点 `id` | 标题 | 硬前置 (`prereqs`) | 验收目标 (`deliverable`) |
 | :---: | :---: | :--- | :--- | :--- | :--- |
@@ -186,5 +186,5 @@ flowchart TD
 | 2 · 融合实战 | 1 | [`capstone-build`](./05-capstone-and-internship/capstone-build/index.md) | 端到端融合项目落地 | `[agentic-prefix-kv, constrained-decoding]` | 选定 1 个 AI Infra × Agent Infra 融合项目完成架构设计、核心代码与自动化测试，可一键复现 |
 | 2 · 融合实战 | 2 | [`infra-sys-design`](./05-capstone-and-internship/infra-sys-design/index.md) | 定量速算与系统设计 | `[agentic-prefix-kv, agentic-rl-infra]` | 沉淀 6 道高频系统设计（高并发推理网关/Agent 沙箱平台/多轮 KV 池化等）完整白板方案与速算卡 |
 | 2 · 融合实战 | 3 | [`agent-prod-flywheel`](./05-capstone-and-internship/agent-prod-flywheel/index.md) | 生产灰度与数据飞轮 | `[agentic-rl-infra]` | 实现版本化灰度路由、Shadow Replay 对比器、失败聚类数据飞轮与多租户预算熔断器 |
-| 3 · 验收冲刺 | 1 | [`capstone-bench`](./05-capstone-and-internship/capstone-bench/index.md) | 压测复盘与展示站蒸馏 | `[capstone-build]` | 产出融合项目端到端压测报告、Bottleneck Trace 复盘，并蒸馏同步至 kanzaler123.github.io 展示站 |
+| 3 · 验收冲刺 | 1 | [`capstone-bench`](./05-capstone-and-internship/capstone-bench/index.md) | 压测复盘与展示站蒸馏 | `[capstone-build]` | 产出融合项目端到端压测报告、Bottleneck Trace 复盘，并整理成公开可复现的技术作品集 |
 | 3 · 验收冲刺 | 2 | [`coding-resume-mock`](./05-capstone-and-internship/coding-resume-mock/index.md) | 手撕代码与实习模拟 | `[capstone-bench, infra-sys-design]` | 完成高频手撕题清单（算子/并发/状态机）、简历量化重写与至少 2 轮完整项目深挖模拟面试 |

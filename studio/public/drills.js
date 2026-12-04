@@ -1,4 +1,4 @@
-/* Zero-dependency 12-Category Randomized Back-of-the-Envelope Quantitative Drill Machine
+/* Zero-dependency 18-Category Randomized Back-of-the-Envelope Quantitative Drill Machine
  * for AI x Agent Infra Study Studio 3.0
  */
 
@@ -133,6 +133,54 @@ export const DRILL_CATEGORIES = Object.freeze([
     stageId: '05-capstone-and-internship',
     nodeId: 'agentic-prefix-kv',
     unit: '%',
+  }),
+  Object.freeze({
+    id: 'nvfp4-mxfp4-bpw',
+    title: 'NVFP4 / MXFP4 微缩放权重显存与有效位宽',
+    stageHint: '阶段 4 · Blackwell FP4',
+    stageId: '04-ai-infra-advanced',
+    nodeId: 'blackwell-cute-fp4',
+    unit: 'GB',
+  }),
+  Object.freeze({
+    id: 'fused-ce-vram',
+    title: '大词表输出头 Fused Linear CE 峰值显存压缩',
+    stageHint: '阶段 4 · Fused Linear CE',
+    stageId: '04-ai-infra-advanced',
+    nodeId: 'blackwell-cute-fp4',
+    unit: 'GiB',
+  }),
+  Object.freeze({
+    id: 'seq-packing-util',
+    title: 'Sequence Packing 有效算力提升倍数',
+    stageHint: '阶段 4 · 数据管线与 Packing',
+    stageId: '04-ai-infra-advanced',
+    nodeId: 'data-pipeline-stability',
+    unit: '倍',
+  }),
+  Object.freeze({
+    id: 'dualpipe-bubble',
+    title: '1F1B vs DualPipe 流水线气泡率对比',
+    stageHint: '阶段 4 · DualPipe 流水线',
+    stageId: '04-ai-infra-advanced',
+    nodeId: 'moe-cp-scaling',
+    unit: '%',
+  }),
+  Object.freeze({
+    id: 'warmpool-capacity',
+    title: 'Agent 沙箱预热暖池稳态容量规划',
+    stageHint: '阶段 2 · MicroVM 暖池',
+    stageId: '02-agent-infra-advanced',
+    nodeId: 'microvm-warmpool',
+    unit: '个实例',
+  }),
+  Object.freeze({
+    id: 'agent-quad-cost',
+    title: '多轮 Agent 二次方 Token 消耗与 Prefix Cache 账单节省',
+    stageHint: '阶段 1 · Agent 循环成本',
+    stageId: '01-agent-infra-basics',
+    nodeId: 'agent-loop-fsm',
+    unit: '美元',
   }),
 ]);
 
@@ -491,6 +539,243 @@ const GENERATORS = {
       ].join('\n'),
     };
   },
+
+  'nvfp4-mxfp4-bpw': (meta) => {
+    const paramsB = pick([70, 120, 235, 405, 671]);
+    const fmt = pick([
+      {
+        name: 'NVFP4（Blackwell E2M1 + FP8 E4M3 缩放）',
+        shortName: 'NVFP4',
+        k: 16,
+        scaleDesc: '每 k = 16 个权重共享 1 个 8-bit FP8 E4M3 块级缩放因子',
+      },
+      {
+        name: 'MXFP4（OCP E2M1 + E8M0 共享指数）',
+        shortName: 'MXFP4',
+        k: 32,
+        scaleDesc: '每 k = 32 个权重共享 1 个 8-bit E8M0 共享指数',
+      },
+    ]);
+
+    const bpw = 4 + 8 / fmt.k;
+    const bytesPerParam = bpw / 8;
+    const expected = roundTo(paramsB * bytesPerParam, 2);
+    const bf16GB = paramsB * 2;
+    const savedGB = roundTo(bf16GB - expected, 2);
+    const savedPct = roundTo((savedGB / bf16GB) * 100, 1);
+    const ratio = roundTo(16 / bpw, 2);
+
+    return {
+      id: makeDrillId(meta.id),
+      categoryId: meta.id,
+      title: meta.title,
+      stageId: meta.stageId,
+      nodeId: meta.nodeId,
+      unit: meta.unit,
+      tolerancePct: 5,
+      expected,
+      prompt: `部署一个 ${paramsB}B 参数大模型，权重采用 ${fmt.name} 微缩放格式量化（每权重 4 bit，${fmt.scaleDesc}，忽略可忽略的张量级 FP32 缩放开销）。按 1 GB = 10⁹ Bytes 估算，先求有效位宽（effective bpw），再计算全量模型权重总显存占用是多少 GB？`,
+      formulaHint:
+        '有效位宽 bpw = 4 + 8 / k (bit/param)；每参数字节数 = bpw / 8；总权重显存 (GB) = 参数量 (B) × (bpw / 8)。',
+      stepsMarkdown: [
+        `1. **有效位宽（effective bpw）**：$\\text{bpw} = 4 + \\frac{8}{${fmt.k}} = ${bpw}\\text{ bits/param}$（即 $${roundTo(bytesPerParam, 5)}\\text{ Bytes/param}$）`,
+        `2. **${fmt.shortName} 总权重显存**：$${paramsB}\\text{B} \\times \\frac{${bpw}}{8} = \\mathbf{${expected}}\\text{ GB}$`,
+        `3. **对比 BF16 节省**：BF16（16 bpw）需 ${bf16GB} GB，${fmt.shortName} 直接节省 ${savedGB} GB（压缩 ${ratio}×，显存降幅 ${savedPct}%），大幅减少推理所需 GPU 张数。`,
+      ].join('\n'),
+    };
+  },
+
+  'fused-ce-vram': (meta) => {
+    const shape = pick([
+      { B: 4, S: 2048 },
+      { B: 4, S: 4096 },
+      { B: 8, S: 4096 },
+      { B: 8, S: 8192 },
+    ]);
+    const N = shape.B * shape.S;
+    const V = pick([128256, 151936, 200000, 256000]);
+    const chunkC = pick([1024, 2048, 4096].filter((c) => c <= N / 4));
+    const GIB = 1024 ** 3;
+
+    const naiveGiB = (2 * N * V * 4) / GIB;
+    const chunkedGiB = (2 * chunkC * V * 4) / GIB;
+    const savedGiB = naiveGiB - chunkedGiB;
+    const expected = roundTo(savedGiB, 2);
+    const savedPct = roundTo((1 - chunkC / N) * 100, 2);
+
+    return {
+      id: makeDrillId(meta.id),
+      categoryId: meta.id,
+      title: meta.title,
+      stageId: meta.stageId,
+      nodeId: meta.nodeId,
+      unit: meta.unit,
+      tolerancePct: 5,
+      expected,
+      prompt: `训练大词表 LLM（词表大小 V = ${V.toLocaleString()}），单卡单步有效 Token 数为 N = B × S = ${shape.B} × ${shape.S} = ${N.toLocaleString()}。朴素 PyTorch 输出头会同时在显存中物化 FP32 logits [N, V] 与反向梯度 dLogits [N, V]（各占 4 Bytes/元素）；改用按 C = ${chunkC} tokens 分块的 Fused Linear Cross-Entropy（如 Liger-Kernel / CCE）后，峰值仅驻留 [C, V] 的分块 logits 与梯度缓冲。按 1 GiB = 1024³ Bytes 计，Fused Linear CE 可节省多少 GiB 峰值显存？`,
+      formulaHint:
+        '朴素输出头峰值 = 2 × N × V × 4 / 1024³ (GiB)；分块峰值 = 2 × C × V × 4 / 1024³ (GiB)；节省显存 = 2 × (N - C) × V × 4 / 1024³ (GiB)。',
+      stepsMarkdown: [
+        `1. **朴素 FP32 [N, V] logits + dLogits 显存**：$2 \\times ${N.toLocaleString()} \\times ${V.toLocaleString()} \\times 4 / 1024^3 \\approx ${roundTo(naiveGiB, 2)}\\text{ GiB}$`,
+        `2. **分块 C = ${chunkC} 的 Fused Linear CE 峰值显存**：$2 \\times ${chunkC.toLocaleString()} \\times ${V.toLocaleString()} \\times 4 / 1024^3 \\approx ${roundTo(chunkedGiB, 2)}\\text{ GiB}$`,
+        `3. **净节省峰值显存**：$${roundTo(naiveGiB, 2)} - ${roundTo(chunkedGiB, 2)} \\approx \\mathbf{${expected}}\\text{ GiB}$（输出头显存压降 ${savedPct}%，是 128K+ 大词表训练防 OOM 的必选融合算子）。`,
+      ].join('\n'),
+    };
+  },
+
+  'seq-packing-util': (meta) => {
+    const maxSeqLen = pick([4096, 8192, 16384, 32768]);
+    const avgPool = {
+      4096: [512, 640, 800, 1024, 1280],
+      8192: [800, 1024, 1280, 1600, 2048],
+      16384: [1024, 1600, 2048, 3200, 4096],
+      32768: [2048, 3200, 4096, 6144, 8192],
+    }[maxSeqLen];
+    const avgDocLen = pick(avgPool);
+    const fillEff = pick([0.94, 0.95, 0.96, 0.97, 0.98]);
+
+    const padUtil = avgDocLen / maxSeqLen;
+    const expected = roundTo(fillEff / padUtil, 2);
+
+    return {
+      id: makeDrillId(meta.id),
+      categoryId: meta.id,
+      title: meta.title,
+      stageId: meta.stageId,
+      nodeId: meta.nodeId,
+      unit: meta.unit,
+      tolerancePct: 5,
+      expected,
+      prompt: `在长上下文 SFT / 预训练管线中，模型上下文窗口为 max_seq_len = ${maxSeqLen} tokens，语料平均文档长度仅 L_avg = ${avgDocLen} tokens。朴素 Padding 方案每条样本只放 1 篇文档并补齐 <PAD> 至 ${maxSeqLen}；改用 Sequence Packing（多文档装箱 + 块对角因果掩码）后，平均装箱填充率达到 η = ${Math.round(fillEff * 100)}%（即 ${fillEff}）。忽略跨文档 Attention 二次项差异，Sequence Packing 相对朴素 Padding 的有效 Token 算力提升倍数是多少（单位：倍）？`,
+      formulaHint:
+        '朴素 Padding 有效占比 = L_avg / max_seq_len；Sequence Packing 有效占比 = η；提升倍数 = η / (L_avg / max_seq_len) = (η × max_seq_len) / L_avg。',
+      stepsMarkdown: [
+        `1. **朴素 Padding 有效算力占比**：$\\frac{${avgDocLen}}{${maxSeqLen}} \\approx ${roundTo(padUtil * 100, 2)}\\%$（其余 ${roundTo((1 - padUtil) * 100, 2)}% 算力全部浪费在无意义 <PAD> 上）`,
+        `2. **有效算力提升倍数**：$\\text{Speedup} = \\frac{${fillEff} \\times ${maxSeqLen}}{${avgDocLen}} \\approx \\mathbf{${expected}}$ 倍`,
+        `3. **正确性红线**：生产中启用 Sequence Packing 必须配套 FlashAttention varlen（\`cu_seqlens\`）块对角掩码并按文档重置 RoPE \`position_ids\`，防止跨文档注意力泄露。`,
+      ].join('\n'),
+    };
+  },
+
+  'dualpipe-bubble': (meta) => {
+    const pp = pick([4, 8, 16]);
+    const mPool = {
+      4: [8, 12, 16, 24, 32],
+      8: [16, 24, 32, 48, 64],
+      16: [32, 48, 64, 96, 128],
+    }[pp];
+    const m = pick(mPool);
+    const mode = pick(['1f1b', 'dualpipe']);
+
+    const bubble1f1b = ((pp - 1) / (m + pp - 1)) * 100;
+    const bubbleDual = ((pp / 2 - 1) / (m + pp / 2 - 1)) * 100;
+    const expected = roundTo(mode === '1f1b' ? bubble1f1b : bubbleDual, 2);
+    const otherVal = roundTo(mode === '1f1b' ? bubbleDual : bubble1f1b, 2);
+    const savedPts = roundTo(bubble1f1b - bubbleDual, 2);
+
+    const prompt =
+      mode === '1f1b'
+        ? `在流水线并行（Pipeline Parallelism）训练中，配置流水线阶段数 p = ${pp}，每个全局 Batch 拆分为 m = ${m} 个微批次（Microbatches）。在标准 1F1B 调度下（前反向耗时对称假设），流水线气泡率是多少（单位：%，仅填百分数数值）？`
+        : `在流水线并行训练中，配置流水线阶段数 p = ${pp}，全局 Batch 拆分为 m = ${m} 个微批次。改用 DeepSeek-V3 风格的 DualPipe 双向流水线调度（两端同时馈入微批次、重叠前反向通信与计算，在对称单步耗时近似下等效空泡级数从 p-1 降至 p/2 - 1），估算 DualPipe 压缩后的流水线气泡率是多少（单位：%，仅填百分数数值）？`;
+
+    const formulaHint =
+      mode === '1f1b'
+        ? '标准 1F1B 流水线气泡率 = (p - 1) / (m + p - 1) × 100%。'
+        : 'DualPipe 双向流水线折减气泡率 = (p/2 - 1) / (m + p/2 - 1) × 100%（对比 1F1B 的 (p - 1) / (m + p - 1)）。';
+
+    const stepsMarkdown =
+      mode === '1f1b'
+        ? [
+            `1. **标准 1F1B 气泡公式**：$\\text{Bubble}_{\\text{1F1B}} = \\frac{p - 1}{m + p - 1} = \\frac{${pp - 1}}{${m} + ${pp - 1}} = \\frac{${pp - 1}}{${m + pp - 1}}$`,
+            `2. **换算为百分比**：$${roundTo((pp - 1) / (m + pp - 1), 4)} \\times 100\\% \\approx \\mathbf{${expected}\\%}$`,
+            `3. **对比 DualPipe 收益**：同等 (p=${pp}, m=${m}) 下，DualPipe 双向重叠可将气泡率压低至 ${otherVal}%（净降 ${savedPts} 个百分点），但代价是需维护双份流水线权重副本。`,
+          ].join('\n')
+        : [
+            `1. **DualPipe 折减气泡公式**：有效空泡级数为 $p/2 - 1 = ${pp / 2 - 1}$，故 $\\text{Bubble}_{\\text{DualPipe}} = \\frac{${pp / 2 - 1}}{${m} + ${pp / 2 - 1}} = \\frac{${pp / 2 - 1}}{${m + pp / 2 - 1}}$`,
+            `2. **换算为百分比**：$${roundTo((pp / 2 - 1) / (m + pp / 2 - 1), 4)} \\times 100\\% \\approx \\mathbf{${expected}\\%}$`,
+            `3. **对比标准 1F1B**：标准 1F1B 气泡率为 ${otherVal}%，DualPipe 直接砍掉 ${savedPts} 个百分点的空泡浪费，同时隐藏了 MoE All-to-All 通信。`,
+          ].join('\n');
+
+    return {
+      id: makeDrillId(meta.id),
+      categoryId: meta.id,
+      title: meta.title,
+      stageId: meta.stageId,
+      nodeId: meta.nodeId,
+      unit: meta.unit,
+      tolerancePct: 5,
+      expected,
+      prompt,
+      formulaHint,
+      stepsMarkdown,
+    };
+  },
+
+  'warmpool-capacity': (meta) => {
+    const lambda = pick([5, 8, 10, 12, 15, 20, 25, 30, 40]);
+    const tBoot = pick([0.6, 0.8, 1.2, 1.5, 2.0, 2.5, 3.0, 4.0]);
+    const alpha = pick([1.2, 1.25, 1.3, 1.5, 1.8, 2.0]);
+
+    const steadyBurn = roundTo(lambda * tBoot, 4);
+    const rawCapacity = roundTo(lambda * tBoot * alpha, 6);
+    const expected = Math.ceil(rawCapacity);
+
+    return {
+      id: makeDrillId(meta.id),
+      categoryId: meta.id,
+      title: meta.title,
+      stageId: meta.stageId,
+      nodeId: meta.nodeId,
+      unit: meta.unit,
+      tolerancePct: 5,
+      expected,
+      prompt: `某 Agent 代码沙箱平台基于 Firecracker MicroVM 运行。业务高峰期新会话请求到达率 λ = ${lambda} req/s，单个新 VM 从冷启动/镜像挂载到就绪补池的补充耗时为 T_boot = ${tBoot} s。为吸收突发流量毛刺并将 P99 沙箱获取延迟稳定控制在 100ms 以内，需乘以安全冗余系数 α = ${alpha}。计算稳态下预热暖池的最小就绪实例数（向上取整，单位：个实例）？`,
+      formulaHint:
+        '补池时间窗口内消耗的实例数 = λ × T_boot；考虑安全冗余后最小暖池容量 = ceil(λ × T_boot × α)。',
+      stepsMarkdown: [
+        `1. **单次补池窗口的稳态消耗（Little’s Law）**：$\\lambda \\times T_{\\text{boot}} = ${lambda} \\times ${tBoot} = ${steadyBurn}$ 个实例`,
+        `2. **乘以突发安全冗余系数 α = ${alpha}**：$${steadyBurn} \\times ${alpha} = ${roundTo(rawCapacity, 3)}$`,
+        `3. **向上取整确定最小暖池容量**：$\\lceil ${roundTo(rawCapacity, 3)} \\rceil = \\mathbf{${expected}}$ 个实例（工程优化杠杆：引入 Firecracker 内存快照恢复将 $T_{\\text{boot}}$ 压降 5×–10×，可等比例削减空转暖池内存成本）。`,
+      ].join('\n'),
+    };
+  },
+
+  'agent-quad-cost': (meta) => {
+    const L0 = pick([4000, 6000, 8000, 12000]);
+    const deltaL = pick([1000, 1500, 2000, 3000]);
+    const N = pick([15, 20, 25, 30, 40]);
+    const pricePerM = pick([2.5, 3.0, 5.0]);
+    const discount = pick([0.1, 0.2, 0.25]);
+
+    const totalTokens = N * L0 + deltaL * ((N * (N - 1)) / 2);
+    const newTokens = L0 + (N - 1) * deltaL;
+    const cachedTokens = totalTokens - newTokens;
+    const uncachedCost = (totalTokens / 1e6) * pricePerM;
+    const effectiveTokens = newTokens + discount * cachedTokens;
+    const effectiveCost = (effectiveTokens / 1e6) * pricePerM;
+    const expected = roundTo(effectiveCost, 3);
+    const savedCost = roundTo(uncachedCost - effectiveCost, 3);
+    const savedPct = roundTo((1 - effectiveCost / uncachedCost) * 100, 1);
+
+    return {
+      id: makeDrillId(meta.id),
+      categoryId: meta.id,
+      title: meta.title,
+      stageId: meta.stageId,
+      nodeId: meta.nodeId,
+      unit: meta.unit,
+      tolerancePct: 5,
+      expected,
+      prompt: `某自主 Coding Agent 执行 N = ${N} 轮工具调用循环：第 1 轮输入固定前缀（System Prompt + Tool Schema + 任务说明）L_0 = ${L0.toLocaleString()} tokens，此后每轮平均净追加新上下文 ΔL = ${deltaL.toLocaleString()} tokens（第 t 轮总输入为 L_0 + (t-1)·ΔL）。模型未命中输入单价为 P = $${pricePerM}/1M tokens；开启 Prefix Caching 后，第 1 轮 L_0 与后续每轮新增 ΔL 按原价计费，此前全部历史前缀 100% 命中缓存并按折扣系数 d = ${discount}（即原价的 ${Math.round(discount * 100)}%）计费（忽略缓存写入附加费与输出费用）。该 ${N} 轮任务开启 Prefix Cache 后的有效输入总账单是多少美元？`,
+      formulaHint:
+        '总输入 Token T_total = N·L_0 + ΔL·N(N-1)/2；总新增未命中 T_new = L_0 + (N-1)·ΔL；缓存命中 T_cached = T_total - T_new；有效账单 = (T_new + d·T_cached) / 10⁶ × P。',
+      stepsMarkdown: [
+        `1. **无缓存二次方总输入 Token**：$T_{\\text{total}} = ${N} \\times ${L0.toLocaleString()} + ${deltaL.toLocaleString()} \\times \\frac{${N} \\times ${N - 1}}{2} = ${totalTokens.toLocaleString()}\\text{ tokens}$（${roundTo(totalTokens / 10000, 2)} 万 tokens，无缓存原价 ${roundTo(uncachedCost, 3)} 美元）`,
+        `2. **拆解新增与前缀缓存命中 Token**：新增未命中 $T_{\\text{new}} = ${L0.toLocaleString()} + ${N - 1} \\times ${deltaL.toLocaleString()} = ${newTokens.toLocaleString()}$；缓存命中 $T_{\\text{cached}} = ${totalTokens.toLocaleString()} - ${newTokens.toLocaleString()} = ${cachedTokens.toLocaleString()}$`,
+        `3. **Prefix Cache 折后输入账单**：$\\frac{${newTokens.toLocaleString()} + ${discount} \\times ${cachedTokens.toLocaleString()}}{10^6} \\times ${pricePerM} \\approx \\mathbf{${expected}}$ 美元（净省 ${savedCost} 美元 / ${savedPct}%！若中途变动 System Prompt 破坏前缀，账单会瞬间回弹至 ${roundTo(uncachedCost, 3)} 美元）。`,
+      ].join('\n'),
+    };
+  },
 };
 
 export function generateDrill(categoryId = 'random') {
@@ -634,6 +919,13 @@ function renderStepsHtml(stepsMarkdown) {
         .replace(/\\to/g, '→')
         .replace(/\\lfloor/g, '⌊')
         .replace(/\\rfloor/g, '⌋')
+        .replace(/\\lceil/g, '⌈')
+        .replace(/\\rceil/g, '⌉')
+        .replace(/\\lambda/g, 'λ')
+        .replace(/\\alpha/g, 'α')
+        .replace(/\\Delta/g, 'Δ')
+        .replace(/\\eta/g, 'η')
+        .replace(/\\cdot/g, '·')
         .replace(/\\frac\{([^}]+)\}\{([^}]+)\}/g, '($1) / ($2)')
         .replace(/\\%/g, '%')
         .replace(/\$/g, '');
@@ -727,7 +1019,7 @@ export function renderDrillsView(container, { stats = {}, onRecordResult, onJump
         <div class="widget-card">
           <div class="drills-header">
             <div>
-              <span class="drills-kicker">QUANTITATIVE DRILL ARENA · 12 PARAMETRIC GENERATORS</span>
+              <span class="drills-kicker">QUANTITATIVE DRILL ARENA · ${DRILL_CATEGORIES.length} PARAMETRIC GENERATORS</span>
               <h2 class="drills-heading">AI × Agent Infra 定量估算肌肉训练场</h2>
               <p class="drills-sub">每次动态随机生成全新硬件/模型/负载参数，训练大厂面试与架构选型必备的 Back-of-the-Envelope 心算直觉（±5% 容差即过关）。</p>
             </div>
@@ -749,14 +1041,14 @@ export function renderDrillsView(container, { stats = {}, onRecordResult, onJump
             </div>
             <div class="drills-kpi">
               <span class="drills-kpi__label">覆盖题型 / 累计作答</span>
-              <strong class="drills-kpi__val">${practicedCats}/12 · ${liveStats.total} 题</strong>
+              <strong class="drills-kpi__val">${practicedCats}/${DRILL_CATEGORIES.length} · ${liveStats.total} 题</strong>
             </div>
           </div>
         </div>
 
         <div class="drills-pills">
           <button type="button" class="widget-chip ${ui.selectedCategory === 'random' ? 'is-active' : ''}" data-drill-cat="random">
-            🎲 随机全题库 (12)
+            🎲 随机全题库 (${DRILL_CATEGORIES.length})
           </button>
           ${DRILL_CATEGORIES.map((c) => {
             const st = liveStats.byCategory[c.id];
