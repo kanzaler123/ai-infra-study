@@ -1,6 +1,6 @@
 # 阶段 4 · AI Infra 进阶（AI Infra Advanced: Kernels, Distributed Training & Cluster Serving）
 
-> **阶段定位（能力区间 `70 → 85`）**：AI Infra 体系中最硬核的工业级深水区——沿着三条并行的顶薪核心能力线推进：**① 底层算子与现代硬件（CUDA GEMM → FlashAttention → Blackwell CuTe & MXFP4）**、**② 大规模分布式训练与稳定性（训练显存账本与 ZeRO → 数据管线与稳定性 → 集合通信与 3D 并行 → MoE EP & 长上下文 CP → 万卡网络/容错/K8s Gang 调度）**、**③ 生产级推理集群优化（Chunked Prefill & PD 分离 → W4A16/FP8 量化与投机解码 → `nsys`/`ncu` 硬件级剖析 → 集群 Prefix 路由、Multi-LoRA 与多模态 EPD）**，构成 [`projects/mini-llm-stack/`](../projects/mini-llm-stack/README.md) 的 **Layer 4 极致扩展**。
+> **阶段定位（能力区间 `70 → 85`）**：AI Infra 体系中面向大规模生产系统的进阶部分，沿三条主线展开：**① 底层算子与现代硬件（CUDA GEMM → FlashAttention → Blackwell CuTe & MXFP4）**、**② 分布式训练与稳定性（训练显存账本与 ZeRO → 数据管线与稳定性 → 集合通信与 3D 并行 → MoE EP & 长上下文 CP → 万卡网络/容错/K8s Gang 调度）**、**③ 推理集群优化（Chunked Prefill & PD 分离 → W4A16/FP8 量化与投机解码 → `nsys`/`ncu` 硬件级剖析 → 集群 Prefix 路由、Multi-LoRA 与多模态 EPD）**，构成 [`projects/mini-llm-stack/`](../projects/mini-llm-stack/README.md) 的 **Layer 4 扩展模块**。
 
 ---
 
@@ -89,7 +89,7 @@ flowchart TD
 | 模式 | 适合人群 | 建议周期 | 推进安排 |
 | :--- | :--- | :---: | :--- |
 | **Fast-Track 方向定向版** | 冲刺特定细分岗（推理 / 训练 / 算子三选一主攻） | **2.5–3 周**（每天 2 小时） | **主攻推理岗**：`chunked-pd-serving → quant-spec-decode → cluster-routing-epd → flash-attention → nsys-ncu-cluster`；**主攻训练岗**：`train-memory-zero → data-pipeline-stability → nccl-3d-parallel → moe-cp-scaling → cluster-net-fault-k8s`；**主攻算子岗**：`cuda-gemm-opt → flash-attention → blackwell-cute-fp4 → nsys-ncu-cluster` |
-| **Deep-Dive 全栈深潜版** | 立志打穿训练 × 推理 × 算子 × 集群的完整 AI Infra 体系 | **5–6 周**（每天 2 小时） | 按三层自上而下推进（每周 2 个节点），精读全部 12 篇七大支柱专著章节，结合 Study Studio 4.0 中的 Online Softmax、ZeRO/4D 显存、DualPipe+MoE、W4A16/投机解码与 PD/EPD 模拟器 + 18 类定量速算，全部 12 套 Kata 与 `bugs.py` 全绿通关 |
+| **Deep-Dive 全栈深潜版** | 希望系统打通训练、推理、算子与集群调度的完整 AI Infra 路径 | **5–6 周**（每天 2 小时） | 按三层自上而下推进（每周 2 个节点），精读全部 12 篇完整章节，结合在线站中的 Online Softmax、ZeRO/4D 显存、DualPipe+MoE、W4A16/投机解码与 PD/EPD 模拟器及 18 类定量练习，完成全部 12 套单元测试与 `bugs.py` 故障复现 |
 
 ```bash
 # 阶段 4 一键验证全部 12 套 Kata、故障复现与参考实现
@@ -116,7 +116,7 @@ python scripts/run-labs.py --stage 04-ai-infra-advanced --mode solution --no-rec
 
 - [ ] **12/12 TDD Kata 全绿**：`python scripts/run-labs.py --stage 04-ai-infra-advanced` 全部 12 个节点 `[PASS]`，且完成全部 `bugs.py` 故障注入演练；
 - [ ] **定量账本闭卷通杀**：能独立推算 ① 70B 模型 BF16+AdamW 的 $16\Psi$ 静态显存及 ZeRO-1/2/3 与 TP 切分后单卡占用；② Ring-AllReduce 的 $2\frac{N-1}{N}M$ 通信量与带宽边界；③ W4A16 量化在何时从“省带宽加速”反转为“反量化 Compute-Bound 变慢”；④ 投机解码接受率 $\alpha$ 与草稿步长 $\gamma$ 对应的期望加速比；⑤ MoE 单专家有效 Batch 衰减公式；
-- [ ] **Staff 级故障与架构答辩过关**：在 Study Studio 4.0 闭卷费曼考官中，能清晰回答 Online Softmax 重标定公式、为什么 Sequence Packing 不加块对角掩码会导致跨文档语义污染、为什么 TP 绝不跨机而 PP/DP 跨机、以及为何集群 Prefix-Aware 路由必须带 Bounded-Load 防止热点打垮单机；
+- [ ] **核心故障与架构题闭卷自检过关**：能清晰回答 Online Softmax 重标定公式、为什么 Sequence Packing 不加块对角掩码会导致跨文档语义污染、为什么 TP 绝不跨机而 PP/DP 跨机、以及为何集群 Prefix-Aware 路由必须带 Bounded-Load 防止热点打垮单机；
 - [ ] **集成枢纽 Layer 4 点亮**：运行 `python projects/mini-llm-stack/verify_stack.py`，确认 Layer 4（极致扩展）12/12 模块全部绿灯。
 
 ### 下游衔接

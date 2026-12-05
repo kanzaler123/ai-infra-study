@@ -1,16 +1,16 @@
-# AI Infra × Agent Infra 双轨全局学习路线图（0→100 · 8 阶段 66 节点）
+# AI Infra & Agent Infra 学习路线图（8 阶段 · 66 章）
 
-> **全人群 0→100 入口**：本路线图不预设你已经掌握 Python、PyTorch 或 Transformer！**纯零基础学习者**可从 **阶段 0A（0→20）→ 阶段 0B（20→40）** 一路手写微梯度、BPE 与 Mini-LLM 起跑，全部 66 个节点的内置核心实验均为 **Tier 0 纯 CPU 零下载可跑**（在线静态版 [Study Studio 4.0](https://kanzaler123.github.io/ai-infra-study/) 还支持浏览器 **Pyodide WASM 免安装直接跑测**）；**有工程或算法基础的同学**可先用顶栏 **「🧭 3 分钟起跑线诊断（Placement Diagnostic）」** 精准定位起跑点、直接跳级进入目标轨道！  
-> **双轨并行 + 跨阶段全局 DAG 原则**：
-> - **起跑梯 → 双轨并行 → 融合交付**：`0A（工程启蒙）→ 0B（手写 LLM）→ 0C（系统底层与 torch.compile）` 之后，**Agent Infra 轨（阶段 1 → 阶段 2）**与 **AI Infra 轨（阶段 3 → 阶段 4）完全可以并行或交替推进**，最终在 **阶段 5（跨方向融合、生产飞轮与实习冲刺）** 汇合，并分别沉淀为 [`projects/mini-llm-stack/`](./projects/mini-llm-stack/README.md)（36 模块）与 [`projects/mini-agent-os/`](./projects/mini-agent-os/README.md)（36 模块）两大渐进式集成工程；
-> - **严格 DAG 同构契约**：每个节点同时维护两类前置——`prereqs`（阶段内硬前置，严格保持 3 层、每层 ≤ 4 卡、零环、零跨多层跳边）与 `crossPrereqs`（跨阶段真实前置），组成 **8 阶段 · 66 节点 · 127 条依赖边（65 内边 + 62 跨边）的全局无环知识网**；
-> - **Study Studio 4.0 认知倍增引擎**：全部 66 个节点均已升级为 **7 大支柱 DDIA 专著级章节**（`§0` 零基础直觉与常见误区 + 数学推演 + 架构决策树 + 生产战例 + 行级源码解剖 + Staff 级面试题），配套 **66/66 Red→Green TDD Kata & 故障注入演练**、**26 套零依赖交互式模拟器（覆盖 41 个核心节点）**、**18 类参数化定量速算闯关**、**FSRS-4.5 间隔复习 + Anki 导出**、**闭卷费曼与 AI 苏格拉底考官**、**225+ 全栈术语悬浮词典**、**46+ 顶级开源项目源码四件套吸收卡**与 **55 篇核心与 2025–2026 前沿论文精读映射**。
+> **阅读说明**：本路线图不预设你已经熟悉 Python、PyTorch 或 Transformer。**零基础读者**可以从 **阶段 0A → 阶段 0B** 起步，66 个章节的内置核心实验均支持在普通 CPU 上运行（在线版 [学习工作台](https://kanzaler123.github.io/ai-infra-study/) 也支持通过 Pyodide 在浏览器直接跑测）；**已有工程或算法经验的读者**可以先使用左侧的 **「起点自测」** 定位合适的切入位置，直接跳级阅读。  
+> **双轨并行与依赖结构**：
+> - **基础起跑 → 双轨并行 → 跨层融合**：完成 `0A（工程基础）→ 0B（手写 LLM）→ 0C（系统底层）` 后，**Agent Infra（阶段 1 → 阶段 2）** 与 **AI Infra（阶段 3 → 阶段 4）** 可以并行或交替推进，最后在 **阶段 5** 汇合，并分别汇总到 [`projects/mini-llm-stack/`](./projects/mini-llm-stack/README.md)（36 模块）与 [`projects/mini-agent-os/`](./projects/mini-agent-os/README.md)（36 模块）两个综合练习项目。
+> - **依赖约束**：每个节点维护阶段内前置 `prereqs`（保持 3 层、每层 ≤ 4 节、无环）与跨阶段前置 `crossPrereqs`，共构成 **8 阶段 · 66 节点 · 127 条依赖边（65 内边 + 62 跨边）** 的有向无环图。
+> - **章节与配套工具**：66 篇章节均包含原理推导、数值算例、选型权衡、线上排障案例、开源源码导读与分层自检题，并配套 66 套单元测试与故障复现脚本、26 个交互模拟器、18 类定量练习、FSRS 复习、230+ 术语词典、46+ 开源项目导读与 55 篇论文索引。
 
 ---
 
-## 零、3 分钟起跑线诊断（有基础同学快速跳级通道）
+## 零、3 分钟起点自测（快速跳级参考）
 
-打开 [Study Studio 4.0](https://kanzaler123.github.io/ai-infra-study/)（或本地运行 `npm run studio`）后点击顶栏 **「🧭 3 分钟测我的起跑线」**，系统会根据你的背景自动推荐跳级路线；你也可直接对照下表自助定级：
+打开 [在线学习工作台](https://kanzaler123.github.io/ai-infra-study/)（或本地运行 `npm run studio`）点击左侧 **「起点自测」**，或直接按下方背景表选择切入点：
 
 | 当前背景画像 | 建议起跑阶段 | 快速校验 / 跳级方式 | 推荐推进路线 |
 | :--- | :---: | :--- | :--- |
@@ -76,7 +76,7 @@ flowchart TD
 ---
 
 ### 阶段 0B · 数学直觉与手写 LLM（[`00b-llm-from-scratch/`](./00b-llm-from-scratch/README.md) · 6 节点 · `2 → 2 → 2`）
-> **起跑定位（20→40）**：吸收 `karpathy/micrograd`、`karpathy/nanoGPT`、`karpathy/nanochat`、`rasbt/LLMs-from-scratch` 与 `Stanford CS336 Assignment 1` 精华，用纯 CPU 从矩阵直觉一路手写出完整现代 Transformer（RMSNorm + SwiGLU + RoPE + GQA）训练与采样闭环，彻底祛魅黑盒。
+> **起跑定位（20→40）**：结合 `karpathy/micrograd`、`karpathy/nanoGPT`、`karpathy/nanochat`、`rasbt/LLMs-from-scratch` 与 `Stanford CS336 Assignment 1` 的核心思路，在纯 CPU 上从矩阵直觉一路手写出完整现代 Transformer（RMSNorm + SwiGLU + RoPE + GQA）的训练与采样闭环。
 
 | 层 (`stageOrder`) | `order` | 节点 `id` | 标题 | 硬前置 (`prereqs`) | 验收目标 (`deliverable`) |
 | :---: | :---: | :--- | :--- | :--- | :--- |

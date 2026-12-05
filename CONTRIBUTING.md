@@ -1,28 +1,28 @@
-# Contributing to `ai-infra-study`
+# 参与贡献（Contributing）
 
-欢迎参与共建 **`ai-infra-study`**！本项目的目标是打造开源社区最具工程深度、可运行验证且零门槛起跑的 **AI Infra × Agent Infra 全栈交互式专著与实战课程（0→100）**。
+欢迎为 **`ai-infra-study`** 提交 Issue 或 PR。本项目整理了一套面向工程实践的 **AI Infra & Agent Infra 开源学习笔记、单元测试实验与交互式学习站**。
 
-我们像对待一本经典系统专著（如 *DDIA* / *OSTEP*）与一套生产代码库一样对待每一篇章节、每一道 Kata、每一套模拟器与每一条术语。无论你是修正一个公式符号、补充一段真实线上排错战例、新增一道硬核 TDD Kata，还是贡献全新的交互式可视化模拟器，都非常欢迎！
+无论是修正一处公式或错别字、补充一个真实线上排障案例、完善单元测试与故障复现脚本，还是新增一个零依赖交互模拟器，都非常欢迎。
 
 ---
 
-## 一、贡献方式速览
+## 一、贡献方向
 
-| 贡献方向 | 目标路径 | 核心价值 |
+| 贡献方向 | 目标路径 | 说明 |
 | :--- | :--- | :--- |
-| **专著章节深化与勘误** | `<stage>/<node-id>/index.md` | 补强第一性推导、数值推演、线上故障战例、源码逐行剖析与 Staff 级面试题 |
-| **Red→Green TDD Kata 与故障演练** | `<stage>/<node-id>/labs/` | 完善边界单测、新增真实生产故障复现脚本（`bugs.py`）、提升 Tier 0 CPU / Pyodide 兼容性 |
-| **零依赖交互式模拟器** | `studio/public/widgets.js` / `widgets-extra.js` | 为未覆盖节点打造直观、可调参、零第三方依赖的浏览器端仿真沙盘 |
-| **定量速算题库（Drills Arena）** | `studio/public/drills.js` | 新增参数化容量/显存/通信/延迟/成本速算题型与分步解析 |
-| **标杆源码四件套吸收卡** | `studio/data/repo-absorptions.json` | 提炼顶流开源仓库的源码导读路径、剥壳复刻 Kata、受控基准主张与架构取舍卡 |
-| **全栈术语词典与论文精读** | `studio/data/glossary.json`、`papers/README.md` | 扩展悬浮术语白话释义与 2025–2026 顶会论文单卡复现切入点 |
-| **Study Studio 4.0 引擎与文档** | `studio/`、`README.md`、`ROADMAP.md`、各阶段 `README.md` | 提升 FSRS / Feynman 考官 / Pyodide Runner / 无障碍与移动端体验 |
+| **章节内容补充与勘误** | `<stage>/<node-id>/index.md` | 修正推导与笔误，补充手算算例、线上排障案例、源码模块路径与自检题 |
+| **单元测试与故障复现实验** | `<stage>/<node-id>/labs/` | 完善边界用例、补充常见生产故障脚本（`bugs.py`）、提升纯 CPU / Pyodide 兼容性 |
+| **交互式模拟器** | `studio/public/widgets.js` / `widgets-extra.js` | 为章节增加直观、可调参、零第三方依赖的浏览器端可视化工具 |
+| **定量计算题库** | `studio/public/drills.js` | 新增容量、显存、通信、延迟或成本相关的参数化练习题与解析 |
+| **开源项目导读卡** | `studio/data/repo-absorptions.json` | 补充主流开源仓库的核心模块导读、复现建议、基准对比与架构取舍 |
+| **术语词典与论文索引** | `studio/data/glossary.json`、`papers/README.md` | 扩充悬浮术语释义与相关论文阅读笔记 |
+| **学习工作台与文档** | `studio/`、`README.md`、`ROADMAP.md`、各阶段 `README.md` | 改进界面交互、复习工具、Pyodide 运行体验或文档清晰度 |
 
 ---
 
-## 二、七大支柱专著章节规范（7-Pillar DDIA Monograph Standard）
+## 二、章节结构约定
 
-所有 66 个知识节点（`<stage>/<node-id>/index.md`）均采用统一的 **DDIA 级七大支柱结构**，兼顾 **L0 零基础破冰** 与 **L3 工业界一线系统深度**。新增或重写章节时请严格对齐以下 7 个部分：
+全库 66 篇章节（`<stage>/<node-id>/index.md`）保持统一的 `§0–§7` 结构，兼顾入门理解与工程细节。新增或改写章节时请对齐以下 7 个部分：
 
 | 章节支柱 | 标准标题建议 | 必含核心要素（质量底线） |
 | :--- | :--- | :--- |

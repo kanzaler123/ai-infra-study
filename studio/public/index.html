@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>AI Infra × Agent Infra · 开源权威工程教科书 | Study Studio 4.0</title>
+  <title>AI Infra &amp; Agent Infra 开源学习指南</title>
   <link rel="preload" href="./styles.css" as="style" />
   <link rel="modulepreload" href="./app.js" />
   <script id="studio-head-bootstrap"></script>
@@ -28,8 +28,8 @@
         <div class="brand-mark">
           <span class="brand-dot"></span>
           <div>
-            <div class="brand-title">Infra Study Studio</div>
-            <div class="brand-sub">AI Infra × Agent Infra</div>
+            <div class="brand-title">AI × Agent Infra</div>
+            <div class="brand-sub">开源交互式学习指南</div>
           </div>
         </div>
         <button type="button" class="icon-btn" id="theme-toggle" title="切换浅色 / 夜间模式" aria-label="切换主题">
@@ -46,50 +46,50 @@
       </button>
 
       <div class="sidebar__section sidebar__section--stages">
-        <div class="sidebar__label">学习拓扑地图（0→100 全栈）</div>
+        <div class="sidebar__label">课程导航</div>
         <button type="button" class="nav-item nav-item--home" data-view="home" id="nav-home">
           <span class="nav-item__icon">⌂</span>
-          <span class="nav-item__text">开源课程首页</span>
-          <span class="nav-badge">0→100</span>
+          <span class="nav-item__text">项目首页</span>
+          <span class="nav-badge">66 章</span>
         </button>
         <button type="button" class="nav-item nav-item--placement" id="open-placement-modal">
           <span class="nav-item__icon">🧭</span>
-          <span class="nav-item__text">入口水平诊断分流</span>
+          <span class="nav-item__text">起点自测</span>
           <span class="nav-badge">3m</span>
         </button>
         <button type="button" class="nav-item nav-item--featured" data-view="global-dag" id="nav-global-dag">
           <span class="nav-item__icon">◈</span>
-          <span class="nav-item__text">全局 0→100 双轨图</span>
+          <span class="nav-item__text">全局依赖图</span>
           <span class="nav-badge" id="badge-edges">127 边</span>
         </button>
         <nav class="stage-nav" id="stage-nav"></nav>
       </div>
 
       <div class="sidebar__section">
-        <div class="sidebar__label">全局与认知倍增工具</div>
+        <div class="sidebar__label">练习与资料</div>
         <nav class="nav-list" id="utility-nav">
           <button type="button" class="nav-item" data-view="fsrs">
             <span class="nav-item__icon">🧠</span>
-            <span class="nav-item__text">今日 FSRS 复习</span>
+            <span class="nav-item__text">间隔复习</span>
             <span class="nav-badge" id="badge-fsrs">0</span>
           </button>
           <button type="button" class="nav-item" data-view="drills">
             <span class="nav-item__icon">⚡</span>
-            <span class="nav-item__text">定量速算闯关</span>
+            <span class="nav-item__text">定量速算</span>
             <span class="nav-badge" id="badge-drills">18 题型</span>
           </button>
           <button type="button" class="nav-item" data-view="overview">
             <span class="nav-item__icon">◎</span>
-            <span class="nav-item__text">总览与路线</span>
+            <span class="nav-item__text">进度与路线</span>
           </button>
           <button type="button" class="nav-item" data-view="library">
             <span class="nav-item__icon">✦</span>
-            <span class="nav-item__text">融通总索引</span>
+            <span class="nav-item__text">论文与开源索引</span>
             <span class="nav-badge" id="badge-papers">0/0</span>
           </button>
           <button type="button" class="nav-item" data-view="inbox">
             <span class="nav-item__icon">✎</span>
-            <span class="nav-item__text">碎片草稿箱</span>
+            <span class="nav-item__text">草稿笔记</span>
             <span class="nav-badge" id="badge-inbox">0</span>
           </button>
         </nav>
@@ -106,7 +106,7 @@
 
     <!-- Main Workspace Area -->
     <main class="workspace" id="workspace">
-      <div class="loading-state">正在加载 AI Infra × Agent Infra 开源学习平台…</div>
+      <div class="loading-state">正在加载学习内容…</div>
     </main>
   </div>
 
@@ -224,11 +224,11 @@
     </div>
   </div>
 
-  <!-- Placement Diagnostic Modal (0-to-100 Onboarding Router) -->
+  <!-- Placement Diagnostic Modal -->
   <div class="modal-backdrop" id="placement-modal" hidden>
-    <div class="dialog-card dialog-card--wide" role="dialog" aria-modal="true" aria-label="入口水平诊断分流">
+    <div class="dialog-card dialog-card--wide" role="dialog" aria-modal="true" aria-label="起点自测">
       <div class="dialog-card__head">
-        <h3>🧭 3 分钟入口水平诊断（帮你定位 0→100 最佳起跑线）</h3>
+        <h3>🧭 起点自测（3 分钟定位合适的切入阶段）</h3>
         <button type="button" class="icon-btn" data-close-modal="placement-modal">✕</button>
       </div>
       <div class="dialog-body" id="placement-body"></div>

@@ -78,7 +78,7 @@ flowchart TD
 | 模式 | 适合人群 | 建议周期 | 推进安排 |
 | :--- | :--- | :---: | :--- |
 | **Fast-Track 速通版** | 有后端/Agent 应用开发经验，需快速补全底层工程规范 | **1–1.5 周**（每天 2 小时） | 第 1–2 天：第 1 层 3 节点（FSM / Tool Call / CodeAct）；第 3–5 天：第 2 层 3 节点（ContextCompiler / MCP / Tool Gateway，配合 MCP 报文检查器与 Context 预算模拟器）；第 6–7 天：第 3 层整合（Hybrid Memory + Minimal Harness） |
-| **Deep-Dive 深潜版** | 首次系统学习 Agent Infra，计划深度源码拆解与二次扩展 | **2.5–3 周**（每天 1.5–2 小时） | 每 2 天深读 1 篇七大支柱章节，逐行精读 `learn-claude-code`、`mini-swe-agent` 与 `mcp-python-sdk` 对应源码，手写并压测全部 8 套 Kata 与 `bugs.py` 故障脚本 |
+| **Deep-Dive 深潜版** | 首次系统学习 Agent Infra，计划深度源码拆解与二次扩展 | **2.5–3 周**（每天 1.5–2 小时） | 每 2 天精读 1 篇完整章节，对照阅读 `learn-claude-code`、`mini-swe-agent` 与 `mcp-python-sdk` 对应源码，完成全部 8 套单元测试与 `bugs.py` 故障脚本 |
 
 ```bash
 # 阶段 1 一键运行测试、参考基准与故障注入演练

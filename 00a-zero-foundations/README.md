@@ -1,13 +1,13 @@
 # 阶段 0A · 零基础工程与计算机地基（Zero-to-Infra Foundations）
 
 > **阶段定位（能力区间 `0 → 20`）**：面向计算机底层与工程背景较薄弱、或从纯调包/业务开发转入 AI Infra × Agent Infra 的**零基础起点层**，同时构成 [`projects/mini-agent-os/`](../projects/mini-agent-os/README.md) 的 **Layer 0 工程地基**。  
-> **核心理念**：不背概念，不堆术语。全部 6 个节点均采用 **DDIA 级七大支柱章节**，从 **5 分钟生活类比 + 3 大常见误区 + 15 行可跑玩具（`## 0.`）** 起步，落地到第一性原理与**纯 Python 标准库 Red→Green TDD Kata（Tier 0 CPU，零 GPU 依赖）**。
+> **核心思路**：不死记概念，不堆术语。全部 6 章统一从 **5 分钟生活类比、常见误区与 15 行可跑示例代码（`## 0.`）** 切入，逐步过渡到核心原理与**纯 Python 标准库单元测试实验（纯 CPU 即可运行）**。
 
 ---
 
 ## 一、阶段学习目标与核心工程能力
 
-完成本阶段后，你将彻底告别“环境一崩就抓瞎、显存全靠猜、调 SDK 不懂协议、报错只会盲目问 AI”的状态，具备以下 6 项硬工程肌肉记忆：
+完成本阶段后，你将掌握日常排查环境、显存、协议与报错所需的 6 项基础工程能力：
 
 1. **可复现工程环境治理**：熟练使用 Shell 管道、Git 分支/回滚与 `uv` 锁文件，独立排查 `PATH`、`.env` 注入与虚拟环境冲突；
 2. **现代工程化 Python 抽象**：自如运用 `dataclass`、类型标注、惰性生成器（流式省内存）、上下文管理器（资源零泄漏）与指数退避重试装饰器；
@@ -23,7 +23,7 @@
 - **上游前置**：**无任何硬前置**（零基础友好，只需会基本的电脑操作与最基础的编程语法）。
 - **跳级自查**：若你已有 1 年以上 Python/后端工程经验，可直接运行 `python scripts/run-labs.py --stage 00a-zero-foundations` 快速体检——若 `computer-bits-mem` 与 `cpu-gpu-mental` 轻松全绿，可直接跳入 [`00b-llm-from-scratch`](../00b-llm-from-scratch/README.md) 或 [`00-foundations`](../00-foundations/README.md)。
 - **硬件档位（详见 [`templates/lab-hardware-guide.md`](../templates/lab-hardware-guide.md)）**：
-  - **Tier 0 · 纯 CPU 笔记本（100% 完整覆盖）**：全部 6 个节点的 `exercise.py`、`test_correctness.py` 与 `bugs.py` 均仅依赖 Python 3.10+ 标准库，零下载、秒级跑通，也可在 [Study Studio 4.0 在线版](https://kanzaler123.github.io/ai-infra-study/) 用浏览器 **Pyodide WASM** 免安装直跑。
+  - **Tier 0 · 纯 CPU 笔记本（100% 完整覆盖）**：全部 6 个节点的 `exercise.py`、`test_correctness.py` 与 `bugs.py` 均仅依赖 Python 3.10+ 标准库，零下载、秒级跑通，也可在 [在线学习站](https://kanzaler123.github.io/ai-infra-study/) 通过浏览器 **Pyodide WASM** 免安装直跑。
   - **Tier 1+ · 有 GPU 环境（可选加餐）**：可在 `cpu-gpu-mental` 顺手运行 `nvidia-smi` 对照主机内存与显存规格，并非必需。
 
 ---

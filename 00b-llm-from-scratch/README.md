@@ -7,7 +7,7 @@
 
 ## 一、阶段学习目标与核心工程能力
 
-完成本阶段后，大模型对你而言不再是神秘的“炼丹黑盒”，而是每一维 Tensor Shape、每一次梯度反传和每一个浮点运算都尽在掌握的白盒系统：
+完成本阶段后，大模型对你而言不再是只靠调用 API 的黑盒，每一维 Tensor Shape、每一次梯度反传与浮点计算都能说清来龙去脉：
 
 1. **数值稳定与概率信息论直觉**：手写矩阵乘与 Log-Sum-Exp 稳定 Softmax / 交叉熵，深刻理解为何未减最大值会在 `logits > 88`（FP32）直接炸出 `NaN`；
 2. **动态计算图与反向传播本质**：亲手实现支持 DAG 拓扑排序与多分支梯度累加（`+=` 而非 `=`）的标量 Autograd 引擎，彻底看懂 `loss.backward()` 与 `zero_grad()`；
@@ -23,7 +23,7 @@
 - **上游前置**：完成 [`00a-zero-foundations`](../00a-zero-foundations/README.md)（重点为 `python-core-eng`、`computer-bits-mem` 与 `testing-debugging`），或已熟练掌握 Python 与基础矩阵维度概念。
 - **跳级自查**：若你已独立完成过 Stanford CS336 Assignment 1 或 `karpathy/nanoGPT` 的完整手写复现，可用 `python scripts/run-labs.py --stage 00b-llm-from-scratch` 快速验收后直接跳入 [`00-foundations`](../00-foundations/README.md) 与 [`03-ai-infra-basics`](../03-ai-infra-basics/README.md)。
 - **硬件档位（详见 [`templates/lab-hardware-guide.md`](../templates/lab-hardware-guide.md)）**：
-  - **Tier 0 · 纯 CPU 笔记本（100% 完整覆盖）**：全部 6 个节点的 Kata 与故障演练均**零外部数据集/零大模型权重下载**；前 3 节点仅需纯 Python，后 3 节点使用 PyTorch CPU（秒级跑完）；前 3 节点还可直接在在线版 Study Studio 4.0 的 **Pyodide WASM** 中免装运行。
+  - **Tier 0 · 纯 CPU 笔记本（100% 完整覆盖）**：全部 6 个节点的实验与故障复现均**零外部数据集/零大模型权重下载**；前 3 节点仅需纯 Python，后 3 节点使用 PyTorch CPU（秒级跑完）；前 3 节点还可直接在在线学习站的 **Pyodide WASM** 中免装运行。
   - **Tier 1 · 单张消费级 GPU（可选加餐）**：完成 `mini-llm-train-gen` 后，可将同一套模型扩大到 10M–50M 参数，在单卡上真实训练微型故事语料并直观对比 CPU vs GPU 吞吐差异。
 
 ---
@@ -73,7 +73,7 @@ flowchart TD
 | 模式 | 适合人群 | 建议周期 | 推进安排 |
 | :--- | :--- | :---: | :--- |
 | **Fast-Track 速通版** | 会用 PyTorch 跑模型，但没手敲过底层组件 | **5–7 天**（约 15–20 小时） | Day 1–2：通关 `linalg-prob-intuition` + `micrograd-autograd` + `bpe-tokenizer`；Day 3–4：精推 `self-attention-rope`（配合 RoPE 旋转热力图模拟器）与 `modern-transformer`；Day 5–7：通关 `mini-llm-train-gen` 与全部 `bugs.py` 故障注入 |
-| **Deep-Dive 深潜版** | 刚学完 0A，希望把数学与大模型内核彻底焊死 | **2–3 周**（每天 1.5–2 小时） | 每 2–3 天攻克 1 个节点：精读七大支柱章节（手推每一步数值推演）→ 玩转 Study Studio 4.0 中的 Micrograd 步进器 / Attention+RoPE 热力图模拟器 → 不看答案独立绿灯 Kata → 闭卷过 `§7` 费曼考官 |
+| **Deep-Dive 深潜版** | 刚学完 0A，希望扎实理解数学与大模型底层实现 | **2–3 周**（每天 1.5–2 小时） | 每 2–3 天攻克 1 个节点：精读章节正文（手推每一步数值算例）→ 配合在线站中的 Micrograd 步进器 / Attention+RoPE 热力图模拟器 → 不看答案独立跑绿测试 → 闭卷自测 `§7` 题目 |
 
 ### 统一实验验证命令
 

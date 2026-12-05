@@ -862,10 +862,10 @@ function renderSidebar() {
   const { totals } = ws;
   if (IS_PUBLIC_READER) {
     const pubDone = Object.values(readStaticOverrides().publicCompleted || {}).filter(Boolean).length;
-    const totalW = totals.totalChars ? `${Math.round(totals.totalChars / 10000)} 万+ 字` : '专著级深读';
+    const totalW = totals.totalChars ? `${Math.round(totals.totalChars / 10000)} 万+ 字` : '66 篇完整讲义';
     $('#global-progress').innerHTML = `
       <div class="prog-row" style="margin-bottom:5px">
-        <span>开源工程教科书</span>
+        <span>课程体量</span>
         <strong>${ws.stages.length} 阶段 · ${totals.nodes} 章</strong>
       </div>
       ${
@@ -1216,14 +1216,14 @@ function renderHomeView() {
   const paperCount = ws.papers?.checklist?.total || 55;
 
   const flagshipChapters = [
-    { stageId: '04-ai-infra-advanced', id: 'flash-attention', tag: 'AI Infra 皇冠', badge: 'Online Softmax + FA1/2/3 + FlashInfer + NSA' },
-    { stageId: '04-ai-infra-advanced', id: 'blackwell-cute-fp4', tag: '2026 前沿内核', badge: 'Blackwell TMEM + CuTe Swizzle + NVFP4 + Liger CE' },
-    { stageId: '04-ai-infra-advanced', id: 'moe-cp-scaling', tag: '万卡架构剖析', badge: 'DeepSeek-V3 MLA + DualPipe + DeepEP + Ring CP' },
-    { stageId: '03-ai-infra-basics', id: 'paged-attention', tag: '推理引擎基石', badge: 'vLLM BlockTable + CoW + Radix Prefix Cache' },
-    { stageId: '01-agent-infra-basics', id: 'agent-loop-fsm', tag: 'Agent 内核', badge: '显式 FSM + 死循环熔断 + 结构化取消传播' },
-    { stageId: '02-agent-infra-advanced', id: 'agent-security-redteam', tag: '纵深安全攻防', badge: 'CaMeL 污点能力隔离 + MCP Schema Pinning + 红队 CI' },
-    { stageId: '02-agent-infra-advanced', id: 'microvm-warmpool', tag: '多租户沙箱', badge: 'Docker vs gVisor vs Firecracker + 预热暖池' },
-    { stageId: '05-capstone-and-internship', id: 'agentic-rl-infra', tag: '双轨终极融合', badge: 'verl 3D-HybridEngine + AReaL 异步 GRPO + 沙箱 Verifier' },
+    { stageId: '04-ai-infra-advanced', id: 'flash-attention', tag: '核心算子', badge: 'Online Softmax + FA1/2/3 + FlashInfer + NSA' },
+    { stageId: '04-ai-infra-advanced', id: 'blackwell-cute-fp4', tag: '硬件与量化', badge: 'Blackwell TMEM + CuTe Swizzle + NVFP4 + Liger CE' },
+    { stageId: '04-ai-infra-advanced', id: 'moe-cp-scaling', tag: '分布式并行', badge: 'DeepSeek-V3 MLA + DualPipe + DeepEP + Ring CP' },
+    { stageId: '03-ai-infra-basics', id: 'paged-attention', tag: '推理引擎', badge: 'vLLM BlockTable + CoW + Radix Prefix Cache' },
+    { stageId: '01-agent-infra-basics', id: 'agent-loop-fsm', tag: 'Agent 运行时', badge: '显式 FSM + 死循环熔断 + 结构化取消传播' },
+    { stageId: '02-agent-infra-advanced', id: 'agent-security-redteam', tag: '安全隔离', badge: 'CaMeL 污点能力隔离 + MCP Schema Pinning + 红队测试' },
+    { stageId: '02-agent-infra-advanced', id: 'microvm-warmpool', tag: '执行沙箱', badge: 'Docker vs gVisor vs Firecracker + 预热暖池' },
+    { stageId: '05-capstone-and-internship', id: 'agentic-rl-infra', tag: '跨层融合', badge: 'verl 3D-HybridEngine + AReaL 异步 GRPO + 沙箱 Verifier' },
   ];
 
   const globalMap = getGlobalNodeMap();
@@ -1233,64 +1233,63 @@ function renderHomeView() {
     <div class="page-container page-container--home">
       <section class="oss-hero">
         <div class="oss-hero__eyebrow">
-          <span class="mini-pill mini-pill--accent">OPEN-SOURCE DEFINITIVE GUIDE · MIT</span>
-          <span class="mini-pill">0→100 全栈双轨 · 零黑盒 · 不限篇幅专著级深度</span>
+          <span class="mini-pill mini-pill--accent">OPEN SOURCE · MIT</span>
+          <span class="mini-pill">8 阶段 66 章 · 配套实验与交互模拟器</span>
         </div>
-        <h1 class="oss-hero__title">AI Infra × Agent Infra 开源权威工程教科书</h1>
+        <h1 class="oss-hero__title">AI Infra &amp; Agent Infra 开源学习指南</h1>
         <p class="oss-hero__lead">
-          告别零散碎片博客与“调包侠”教程。从二进制浮点、手写 micrograd 与现代 Transformer 起步，直通
-          <strong>CUDA/Triton、FlashAttention-3、Blackwell CuTe &amp; NVFP4、DeepSeek MLA/DualPipe、vLLM/SGLang、MCP/A2A、CaMeL 安全攻防、Firecracker 沙箱与 Agentic RL</strong>——全部
-          <strong>66 篇专著级深度章节</strong>配备手算逐帧推演、3 例真实生产事故排障手册、架构选型决策树、标杆源码逐行解剖、交互式仿真器与可运行 Red→Green TDD Kata。
+          一套面向工程实践的开源学习笔记与实验仓库，把大模型底层基础设施与智能体系统工程放进同一条学习路径。从二进制浮点、手写 micrograd 与 Transformer 起步，逐步延伸到
+          <strong>CUDA/Triton、FlashAttention、Blackwell CuTe &amp; FP4、DeepSeek MLA/DualPipe、vLLM/SGLang、MCP/A2A、安全沙箱与 Agentic RL</strong>。66 个章节均包含原理推导、数值算例、线上排障案例、开源源码导读、交互式模拟器与可运行的单元测试实验。
         </p>
         <div class="oss-hero__actions">
-          <button type="button" class="btn btn--primary" id="home-open-global-dag">◈ 探索 0→100 全局双轨地图</button>
-          <button type="button" class="btn btn--emerald" id="home-open-placement">🧭 3 分钟测我的起跑线</button>
-          <button type="button" class="btn" id="home-open-drills">⚡ 18 类大厂定量速算闯关</button>
-          <a class="btn btn--ghost" href="https://github.com/kanzaler123/ai-infra-study" target="_blank" rel="noopener noreferrer">★ GitHub 开源仓库 ↗</a>
+          <button type="button" class="btn btn--primary" id="home-open-global-dag">◈ 查看全局依赖图</button>
+          <button type="button" class="btn btn--emerald" id="home-open-placement">🧭 3 分钟起点自测</button>
+          <button type="button" class="btn" id="home-open-drills">⚡ 18 类定量计算练习</button>
+          <a class="btn btn--ghost" href="https://github.com/kanzaler123/ai-infra-study" target="_blank" rel="noopener noreferrer">★ GitHub 仓库 ↗</a>
         </div>
 
         <div class="oss-metrics-grid">
-          <div class="oss-metric"><strong>8 阶段 · ${totals.nodes || 66} 章</strong><span>${totalWordsLabel} · 专著级深读</span></div>
-          <div class="oss-metric"><strong>${uniqueSimCount} 套仿真器</strong><span>覆盖 ${totals.widgets || 41} 个核心节点 · 零依赖</span></div>
-          <div class="oss-metric"><strong>66 / 66 Kata</strong><span>Red→Green 单测 + 故障注入 + WASM</span></div>
-          <div class="oss-metric"><strong>${repoCount}+ 顶级源码</strong><span>Code Tour + 取舍卡 + 复刻路径</span></div>
-          <div class="oss-metric"><strong>${paperCount} 篇顶会论文</strong><span>经典奠基 + 2025–2026 前沿</span></div>
-          <div class="oss-metric"><strong>${glossaryCount}+ 术语词典</strong><span>全站悬浮白话释义 + 18 类速算</span></div>
+          <div class="oss-metric"><strong>8 阶段 · ${totals.nodes || 66} 章</strong><span>${totalWordsLabel} · 完整工程笔记</span></div>
+          <div class="oss-metric"><strong>${uniqueSimCount} 个模拟器</strong><span>覆盖 ${totals.widgets || 41} 个章节 · 零依赖</span></div>
+          <div class="oss-metric"><strong>66 套实验</strong><span>单测 + 故障复现 + 浏览器可跑</span></div>
+          <div class="oss-metric"><strong>${repoCount}+ 开源仓库</strong><span>模块路径 + 取舍分析 + 复现练习</span></div>
+          <div class="oss-metric"><strong>${paperCount} 篇论文</strong><span>经典奠基 + 2025–2026 前沿</span></div>
+          <div class="oss-metric"><strong>${glossaryCount}+ 术语词条</strong><span>悬浮释义 + 18 类定量练习</span></div>
         </div>
       </section>
 
       <section class="home-section">
         <div class="home-section__head">
           <div>
-            <h2>四类学习人群 · 一键精准起跑（66 章全开放无锁直读）</h2>
-            <p>无论你是纯零基础转行，还是已有算法/后端经验准备冲击顶级 AI/Agent Infra 岗位，都可以按最优路径切入。</p>
+            <h2>按背景选择起点（全部 66 章开放直读）</h2>
+            <p>不需要从头按顺序读完，根据自己目前的工程或算法背景，直接从最合适的阶段切入。</p>
           </div>
           ${pubDone > 0 ? `<span class="mini-pill mini-pill--ok">本机已学 ${pubDone} / ${totals.nodes || 66} 章</span>` : ''}
         </div>
         <div class="persona-grid">
           <button type="button" class="persona-card" data-home-jump="00a-zero-foundations/shell-git-uv">
-            <span class="persona-card__tag">0→100 全栈起跑</span>
-            <h3>🌱 纯零基础 / 非科班转行</h3>
-            <p>从终端、Git、Python 工程、IEEE-754 浮点显存账起步，经由手写 micrograd、BPE 与完整现代 Transformer 彻底祛魅黑盒。</p>
-            <span class="persona-card__cta">从阶段 0A 起跑 →</span>
+            <span class="persona-card__tag">从头起步</span>
+            <h3>🌱 零基础 / 转行 / 在校学生</h3>
+            <p>从终端、Git、Python 工程与浮点显存估算起步，接着手写 micrograd、BPE 与完整现代 Transformer，打牢系统基础。</p>
+            <span class="persona-card__cta">从阶段 0A 开始 →</span>
           </button>
           <button type="button" class="persona-card" data-home-jump="03-ai-infra-basics/gpu-architecture">
-            <span class="persona-card__tag">AI Infra 主轨</span>
+            <span class="persona-card__tag">AI Infra 方向</span>
             <h3>🧠 算法 / 模型方向转 AI Infra</h3>
-            <p>直击 GPU 微架构、Roofline、KV Cache、PagedAttention、Triton/CUDA GEMM、FlashAttention、ZeRO/3D/MoE 与 Blackwell NVFP4。</p>
-            <span class="persona-card__cta">直入阶段 3 硬件与算子 →</span>
+            <p>切入 GPU 架构、Roofline、KV Cache、PagedAttention、Triton/CUDA GEMM、FlashAttention、ZeRO/3D/MoE 与 FP4 量化。</p>
+            <span class="persona-card__cta">进入阶段 3 →</span>
           </button>
           <button type="button" class="persona-card" data-home-jump="01-agent-infra-basics/agent-loop-fsm">
-            <span class="persona-card__tag">Agent Infra 主轨</span>
+            <span class="persona-card__tag">Agent Infra 方向</span>
             <h3>⚙️ 后端 / 全栈转 Agent Infra</h3>
-            <p>从显式 FSM、CodeAct、MCP/A2A、上下文编译与混合记忆，一路打穿 Durable WAL、Firecracker 暖池沙箱、OTel 回放与 CaMeL 纵深安全。</p>
-            <span class="persona-card__cta">直入阶段 1 Agent 运行时 →</span>
+            <p>覆盖显式 FSM、CodeAct、MCP/A2A、上下文编译与混合记忆，延伸到 Durable WAL、Firecracker 沙箱、OTel 回放与安全隔离。</p>
+            <span class="persona-card__cta">进入阶段 1 →</span>
           </button>
           <button type="button" class="persona-card" data-home-jump="05-capstone-and-internship/agentic-prefix-kv">
-            <span class="persona-card__tag">高阶融合 / 面试</span>
-            <h3>🎯 资深进阶 / 顶厂面试冲刺</h3>
-            <p>攻克 Agent × Inference 终极交叉（Prefix KV TTL、XGrammar 受限解码、Agentic GRPO RL）+ 18 类定量速算 + Staff 级连环追问。</p>
-            <span class="persona-card__cta">直入阶段 5 跨轨融合 →</span>
+            <span class="persona-card__tag">进阶与系统设计</span>
+            <h3>🎯 有经验工程师 / 查漏与面试</h3>
+            <p>直接阅读跨层融合专题（Prefix KV 协同、XGrammar 受限解码、Agentic GRPO RL），配合 18 类定量练习与系统设计算账。</p>
+            <span class="persona-card__cta">进入阶段 5 →</span>
           </button>
         </div>
       </section>
@@ -1298,25 +1297,25 @@ function renderHomeView() {
       <section class="home-section">
         <div class="home-section__head">
           <div>
-            <h2>为什么学 AI / Agent Infra 可以 100% 首选本项目？</h2>
-            <p>全部 66 个章节均按统一「7 模块专著级工程标准」打磨，不省篇幅、不跳推导、拒绝浮于表面的概念拼凑。</p>
+            <h2>内容结构与学习方式</h2>
+            <p>每章按统一结构组织，把直觉、公式推导、线上排障、开源源码和可运行测试放在同一处，减少到处拼资料的成本。</p>
           </div>
         </div>
         <div class="pillar-grid">
-          <div class="pillar-card"><strong>01 · 真·四层认知无痛跃迁</strong><p>默认全展开专著精读，同时支持一键切换 L0 5分钟白话直觉 / L1 原理 / L2 工程 / L3 源码论文，零基础与资深工程师各取所需。</p></div>
-          <div class="pillar-card"><strong>02 · 全过程手算逐帧推演</strong><p>拒绝只甩公式：每章均用真实数字、字节偏移、协议帧或张量切片手把手把核心算法算通，把数学刻进工程肌肉记忆。</p></div>
-          <div class="pillar-card"><strong>03 · 生产事故与排障手册</strong><p>每章附带 3 例真实线上事故复盘（报错日志/Profiler 特征 → 根因链 → nsys/ncu/py-spy/strace 诊断命令 → 生产防回归护栏）。</p></div>
-          <div class="pillar-card"><strong>04 · 标杆源码逐行解剖</strong><p>深度拆解 vLLM、SGLang、FlashAttention、FlashInfer、Megatron-LM、verl、OpenHands、Firecracker 等 46+ 仓库核心数据结构与主循环。</p></div>
-          <div class="pillar-card"><strong>05 · 浏览器即跑仿真 &amp; Kata</strong><p>26 套零依赖交互式模拟器 + 66 套 Red→Green TDD Kata（含 bugs.py 真实故障注入）+ 在线 Pyodide WASM 免安装运行。</p></div>
-          <div class="pillar-card"><strong>06 · 费曼考官 + FSRS + 速算</strong><p>6–8 道 Staff 级连环追问闭卷自检、FSRS-4.5 科学间隔记忆曲线、Anki 导出与 18 类大厂面试定量速算随机出题。</p></div>
+          <div class="pillar-card"><strong>01 · 分层视图按需展开</strong><p>默认展示完整全文，也支持一键切到 L0 快速概览、L1 核心原理或 L2 原理与实战，方便不同基础的读者查阅。</p></div>
+          <div class="pillar-card"><strong>02 · 带具体数字的手算推演</strong><p>不只贴公式：每章结合常见模型和硬件规格，把显存、带宽、协议帧和张量维度一步步算清楚。</p></div>
+          <div class="pillar-card"><strong>03 · 线上排障与事故复盘</strong><p>每章附带 3 个典型生产故障案例，按“现象与指标 → 根因 → 排查命令 → 修复与防回归”梳理排查思路。</p></div>
+          <div class="pillar-card"><strong>04 · 开源仓库源码导读</strong><p>对照 vLLM、SGLang、FlashAttention、FlashInfer、Megatron-LM、verl、OpenHands、Firecracker 等 46+ 仓库拆解核心模块与设计取舍。</p></div>
+          <div class="pillar-card"><strong>05 · 交互模拟器与单元测试</strong><p>26 个浏览器端零依赖模拟器 + 66 套单元测试实验（含故障复现脚本），支持本地 CPU 运行或在线 Pyodide 试跑。</p></div>
+          <div class="pillar-card"><strong>06 · 自检题、速算与复习</strong><p>每章附 7 道分层自检题，结合 FSRS 间隔复习（可导出 Anki）、18 类定量计算练习与可选口述问答检验掌握程度。</p></div>
         </div>
       </section>
 
       <section class="home-section">
         <div class="home-section__head">
           <div>
-            <h2>王牌硬核专题直达（先挑一篇感受专著级深度）</h2>
-            <p>点击任意卡片立即进入完整精读模式（配备右侧大纲目录、交互仿真器与源码解剖）。</p>
+            <h2>精选章节试读</h2>
+            <p>点击任意卡片进入对应章节，可体验右侧目录大纲、交互模拟器与源码拆解。</p>
           </div>
         </div>
         <div class="flagship-grid">
@@ -1343,8 +1342,8 @@ function renderHomeView() {
       <section class="home-section">
         <div class="home-section__head">
           <div>
-            <h2>完整 8 阶段 · 66 节点课程体系一览</h2>
-            <p>点击进入对应阶段的 DAG 依赖拓扑与全量章节列表。</p>
+            <h2>8 阶段 · 66 章课程目录</h2>
+            <p>点击进入对应阶段的依赖图与章节列表。</p>
           </div>
         </div>
         <div class="home-stages-grid">
@@ -2872,16 +2871,16 @@ function renderNodeWorkspace() {
                 <span class="tier-bar__label">阅读视图：</span>
                 <div class="segmented" id="reading-tier-group">
                   <button type="button" data-reading-tier="L3" class="${state.readingTier === 'L3' ? 'is-active' : ''}">
-                    L3 完整专著全展开
+                    L3 完整全文
                   </button>
                   <button type="button" data-reading-tier="L2" class="${state.readingTier === 'L2' ? 'is-active' : ''}">
-                    L2 原理与实战 Kata
+                    L2 原理与实战
                   </button>
                   <button type="button" data-reading-tier="L1" class="${state.readingTier === 'L1' ? 'is-active' : ''}">
                     L1 核心原理 (~${est.l1Min || 20}m)
                   </button>
                   <button type="button" data-reading-tier="L0" class="${state.readingTier === 'L0' ? 'is-active' : ''}">
-                    L0 零基础速览 (~${est.l0Min || 5}m)
+                    L0 快速概览 (~${est.l0Min || 5}m)
                   </button>
                 </div>
               </div>

@@ -7,9 +7,9 @@
 
 ## 一、阶段学习目标与核心工程能力
 
-完成本阶段的三条系统底座支线后，你将建立起区分“应用调包侠”与“底层 Infra 工程师”的核心系统敏感度：
+完成本阶段的三条系统底座支线后，你会建立起面向底层基础设施的工程直觉：
 
-1. **左支 · 异步并发与流式协议（Agent & Serving 前端必杀技）**：驾驭 Python `asyncio` 事件循环、Semaphore 并发背压、单任务超时重试与优雅取消传播；不惧 SSE 流式断连资源泄漏与 JSON-RPC 2.0 帧解析；
+1. **左支 · 异步并发与流式协议（Agent & Serving 前端基础）**：掌握 Python `asyncio` 事件循环、Semaphore 并发背压、单任务超时重试与优雅取消传播；妥善处理 SSE 流式断连资源泄漏与 JSON-RPC 2.0 帧解析；
 2. **中支 · Linux 内核、虚拟内存与容器隔离原语（沙箱 & 大模型内存治理底座）**：看懂进程信号与进程组清理、虚拟内存/Page Cache/RSS vs PSS/Pinned Memory 与 OOM Killer 机制；亲手理解 Namespace 隔离与 cgroups v2 内存/CPU/PIDs 硬限额如何挡住 Fork Bomb 与内存炸弹；
 3. **右支 · 缓存局部性、PyTorch 底层与 `torch.compile` 编译栈（GPU 与算子优化入口）**：从 64B Cache Line、伪共享（False Sharing）与分块矩阵乘建立访存局部性直觉；摸清 PyTorch Tensor Stride 零拷贝视图、CUDA 异步执行队列计时陷阱、Caching Allocator 碎片，以及 TorchDynamo Graph Break → AOTAutograd → Inductor 算子融合全链路。
 
@@ -22,7 +22,7 @@
   - 右支承接 [`00a-zero-foundations`](../00a-zero-foundations/README.md)（`computer-bits-mem`）与 [`00b-llm-from-scratch`](../00b-llm-from-scratch/README.md)（`modern-transformer`）。
 - **跳级自查**：已有后端/系统开发或 PyTorch 性能优化背景的同学，可直接按需只刷薄弱支线的 Kata 与 `§2` 生产战例。
 - **硬件档位（详见 [`templates/lab-hardware-guide.md`](../templates/lab-hardware-guide.md)）**：
-  - **Tier 0 · 纯 CPU 笔记本（核心 Kata 8/8 完整覆盖）**：全部 8 个节点的 Red→Green TDD Kata 均可在纯 CPU 环境下秒级跑通，配套 Study Studio 4.0 中的 Event Loop Lag 波形仪、64B Cache Line 伪共享模拟器、MMU/TLB 与 cgroups OOM 沙盘、TorchDynamo Graph Break 融合分析器。
+  - **Tier 0 · 纯 CPU 笔记本（核心实验 8/8 完整覆盖）**：全部 8 个节点的单元测试均可在纯 CPU 环境下秒级跑通，配套网页工作台中的 Event Loop Lag 波形仪、64B Cache Line 伪共享模拟器、MMU/TLB 与 cgroups OOM 沙盘、TorchDynamo Graph Break 融合分析器。
   - **Tier 1 · 单张 NVIDIA GPU + Linux/WSL2（推荐加餐）**：用于实测 `pytorch-internals` 异步 CUDA Event 计时偏差、用 `torch.profiler` 抓真实 GPU Trace 并在 Perfetto 中定位 Launch 空泡，以及用 Docker/`unshare` 实操 cgroups v2 OOM 退出码 `137`。
 
 ---

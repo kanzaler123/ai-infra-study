@@ -1,14 +1,14 @@
-# 阶段 5 · 跨方向融合交付与实习冲刺（Capstone, AI×Agent Convergence & Interview Sprint）
+# 阶段 5 · 跨方向融合与工程实战（Capstone, AI×Agent Convergence & Practice）
 
-> **阶段定位（能力区间 `85 → 100`）**：全套课程的终极汇合与变现收口——将前 4 个阶段积累的 **AI Infra** 与 **Agent Infra** 深度融合成稀缺的 **A × B 黄金交叉壁垒**（多轮 Agent Prefix KV 协同、语法受限解码引擎、多轮沙箱 Agentic RL 基础设施与生产灰度数据飞轮），亲手落地并端到端压测一个**可一键复现的简历级融合项目**，最终完成 **6 道高频定量系统设计 + 手撕原语 + 简历量化重构与模拟面试**（同时完成 [`projects/mini-llm-stack/`](../projects/mini-llm-stack/README.md) 与 [`projects/mini-agent-os/`](../projects/mini-agent-os/README.md) 两大集成工程枢纽的终极合拢）。
+> **阶段定位（能力区间 `85 → 100`）**：将前 4 个阶段积累的 **AI Infra** 与 **Agent Infra** 能力汇总到跨层真实问题中（多轮 Agent Prefix KV 协同、语法受限解码引擎、多轮沙箱 Agentic RL 基础设施与生产灰度数据飞轮），落地并端到端压测一个**可一键复现的融合项目**，同时梳理 **6 道高频定量系统设计、手写核心原语与简历压测复盘**（对应 [`projects/mini-llm-stack/`](../projects/mini-llm-stack/README.md) 与 [`projects/mini-agent-os/`](../projects/mini-agent-os/README.md) 两个综合练习项目的最终整合）。
 
 ---
 
 ## 一、阶段学习目标与核心工程能力
 
-完成本阶段后，你将从“懂理论、刷过题的学习者”彻底蜕变为具备**高辨识度开源作品集 + 量化压测证据 + Staff 级系统设计表达力**的实战型 AI/Agent Infra 工程师：
+完成本阶段后，你将把零散的底层知识收敛为可展示、可复现的工程项目、定量压测报告与系统设计表达能力：
 
-1. **AI Infra × Agent Infra 三大黄金交叉壁垒**：
+1. **AI Infra × Agent Infra 关键跨层专题**：
    - **Agent Prefix KV 协同（Continuum / Mooncake / LMCache / CacheBlend）**：量化多轮工具调用停顿期（1–10 s）KV 缓存“立即驱逐重算 vs TTL 保活 vs DRAM 分层卸载”的延迟与显存收益拐点；
    - **语法受限解码引擎（XGrammar / Outlines / Jump-Forward）**：理解词表预处理（上下文无关掩码缓存）、下推自动机（PDA）状态栈与 CPU–GPU 异步掩码重叠，手写 JSON Schema FSM `LogitsProcessor` 实现零重试合规输出；
    - **多轮 Agentic RL 基础设施（verl / AReaL / slime / SkyRL / torchforge）**：打通 HybridEngine 权重重切分、异步可中断 Rollout + Staleness 裁剪、Observation Loss Masking 与 GRPO 组相对优势更新闭环；
@@ -22,11 +22,11 @@
 
 - **上游前置**：
   - 建议已完成 [`02-agent-infra-advanced`](../02-agent-infra-advanced/README.md) 与 [`04-ai-infra-advanced`](../04-ai-infra-advanced/README.md)（或至少完成各自对应主轨核心节点）；
-  - 资深工程师做面试冲刺时，可直接从本阶段切入，并通过 Study Studio 4.0 的 **18 类定量速算闯关** 与 **闭卷费曼考官** 反向回补前序薄弱节点。
+  - 有系统工程经验的读者可直接从本阶段切入，并通过在线学习站的 **18 类定量计算练习** 与 **自检题** 反向查漏前序薄弱节点。
 - **硬件档位（详见 [`templates/lab-hardware-guide.md`](../templates/lab-hardware-guide.md)）**：
   - **Tier 0 · 纯 CPU 笔记本（8/8 核心 Kata 全覆盖）**：全部 8 个节点的 Red→Green TDD Kata（链式前缀哈希与 Continuum KV TTL 调度、JSON Grammar FSM 位掩码与 Jump-Forward、多轮 GRPO Observation Mask & Schulman KL、灰度路由与 Shadow Replay、定量容量估算引擎、Bootstrap A/B 消融门禁、面试手撕四件套）均可在纯 CPU 秒级通关！
   - **Tier 1 · 单张消费级 NVIDIA GPU（RTX 3090/4090，强烈推荐用于 Capstone 真机压测）**：单卡挂 SGLang/vLLM + LMCache 实测多轮工具停顿 Prefix Cache 消融、开启 XGrammar JSON 约束的真实吞吐开销、以及 0.5B/1.5B 模型最小 GRPO 多步工具 Rollout 闭环。
-  - **Tier 2 · 云端单卡 A100/H100（可选）**：用于为你的 Capstone 采集 8B/14B 模型在真实高并发下的 TTFT / TPOT / Goodput 权威压测报告与 Perfetto/`nsys` Trace 截图。
+  - **Tier 2 · 云端单卡 A100/H100（可选）**：用于为你的 Capstone 采集 8B/14B 模型在真实高并发下的 TTFT / TPOT / Goodput 压测报告与 Perfetto/`nsys` Trace 截图。
 
 ---
 
@@ -113,6 +113,6 @@ python projects/mini-agent-os/verify_os.py
 
 - [ ] **阶段 5 全部 8/8 TDD Kata 全绿**，且亲手复现过 `agentic-prefix-kv`（TTL 过短/过长退化）、`constrained-decoding`（FSM 死状态与掩码泄漏）、`agentic-rl-infra`（Observation Mask 错位与 Off-by-1 移位）等致命线上事故；
 - [ ] **两大集成枢纽全绿亮灯**：`python projects/mini-llm-stack/verify_stack.py`（36 模块）与 `python projects/mini-agent-os/verify_os.py`（36 模块）目标轨道全部通过；
-- [ ] **18 类定量速算全部达标**：在 Study Studio 4.0 **Drills Arena** 随机抽考任意题型均可 2 分钟内误差 ≤ 5% 独立算清并口述推导；
+- [ ] **18 类定量计算练习达标**：在定量计算练习中随机抽取任意题型，均可在 2 分钟内以 ≤ 5% 误差独立算清并讲清推导过程；
 - [ ] **可公开复现的融合项目与压测报告**：拥有至少 1 个端到端 AI×Agent 融合项目仓库，附一键复现脚本、控制变量 A/B 消融表格（含 TTFT / TPOT / 吞吐 / 准确率 / 成本与置信区间）以及真实 Trace 根因剖析；
 - [ ] **6 道白板系统设计 + 2 轮全真模拟面试闭环**：在 `infra-sys-design` 与 `coding-resume-mock` 完成白板方案与量化简历重写，能从硬件指标、源码机制、线上故障战例三个维度从容应对面试官 5 层连环追问。

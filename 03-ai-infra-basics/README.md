@@ -23,7 +23,7 @@
   - 强烈建议先完成 [`00-foundations`](../00-foundations/README.md) 右支（`cpp-memory-cache → pytorch-internals → pytorch-profiler`）；
   - 熟悉现代 Transformer（GQA / RoPE / RMSNorm / SwiGLU），如尚不清晰请先补 [`00b-llm-from-scratch`](../00b-llm-from-scratch/README.md)。
 - **硬件档位（详见 [`templates/lab-hardware-guide.md`](../templates/lab-hardware-guide.md)）**：
-  - **Tier 0 · 纯 CPU 笔记本（8/8 核心 Kata 完整可跑）**：全部 8 个节点的 Red→Green TDD Kata（Roofline 计算器、KV 账本、PagedBlockManager、Triton 融合 HBM 流量仿真、Continuous Batching 调度器、GGUF 块量化与卸载）均可在纯 CPU 秒级验证，并配套 Study Studio 4.0 交互模拟器与 18 类定量速算闯关！
+  - **Tier 0 · 纯 CPU 笔记本（8/8 核心实验完整可跑）**：全部 8 个节点的单元测试（Roofline 计算器、KV 账本、PagedBlockManager、Triton 融合 HBM 流量仿真、Continuous Batching 调度器、GGUF 块量化与卸载）均可在纯 CPU 秒级验证，并配套交互模拟器与 18 类定量练习。
   - **Tier 1 · 单张消费级 NVIDIA GPU（RTX 3090 / 4070 / 4090 等，12–24 GB VRAM，强烈推荐）**：用于跑真机 GPU 带宽/算力微基准、运行真 Triton Kernel、部署 vLLM/SGLang 0.5B–8B 模型做多并发压测与 CUDA Graph 对比。
   - **Tier 2 · 云端单卡 A100/H100（可选）**：按小时短租即可在更大 Batch 和长上下文下实测 FlashInfer Cascade Attention 与 vLLM V1 吞吐天花板。
 
@@ -79,8 +79,8 @@ flowchart TD
 
 | 模式 | 适合人群 | 建议周期 | 推进安排 |
 | :--- | :--- | :---: | :--- |
-| **Fast-Track 速通版** | 有 PyTorch / 推理部署背景，希望补齐底层定量算术与源码机理 | **1.5–2 周**（每天 2 小时） | Day 1–3：`gpu-architecture` + `roofline-arithmetic` + 狂刷 Study Studio 4.0 定量速算（KV 显存 / Roofline / Decode 带宽 / Paged 碎片）；Day 4–7：`kv-cache-phases` + `paged-attention` + `triton-kernels`；Day 8–10：`continuous-batching` + `vllm-sglang-lab` + `edge-llamacpp-gguf` |
-| **Deep-Dive 深潜版** | 目标系统吃透单卡推理引擎并手写工业级算子与压测报告 | **3–4 周**（每天 1.5–2 小时） | 逐节精读 8 篇七大支柱章节，同步精读 `GeeeekExplorer/nano-vllm`（~1,200 行）与 `sgl-project/mini-sglang` 核心调度文件；全部 8 套 Kata 绿灯后，在 Tier 1 单卡完成真实 Triton Benchmark 与 vLLM/SGLang 并发延迟曲线报告 |
+| **Fast-Track 速通版** | 有 PyTorch / 推理部署背景，希望补齐底层定量算术与源码机理 | **1.5–2 周**（每天 2 小时） | Day 1–3：`gpu-architecture` + `roofline-arithmetic` + 练习定量计算题（KV 显存 / Roofline / Decode 带宽 / Paged 碎片）；Day 4–7：`kv-cache-phases` + `paged-attention` + `triton-kernels`；Day 8–10：`continuous-batching` + `vllm-sglang-lab` + `edge-llamacpp-gguf` |
+| **Deep-Dive 深潜版** | 目标系统吃透单卡推理引擎并手写工业级算子与压测报告 | **3–4 周**（每天 1.5–2 小时） | 逐节精读 8 篇完整章节，同步对照阅读 `GeeeekExplorer/nano-vllm`（~1,200 行）与 `sgl-project/mini-sglang` 核心调度文件；全部 8 套实验绿灯后，在 Tier 1 单卡完成真实 Triton Benchmark 与 vLLM/SGLang 并发延迟曲线报告 |
 
 ```bash
 # 阶段 3 一键验证全部 8 套 Kata、故障复现与参考实现
@@ -110,7 +110,7 @@ python scripts/run-labs.py --stage 03-ai-infra-basics --mode solution --no-recor
 ### 结业验收清单（满足全部 4 项即可进军 Stage 4 算子与集群扩展）
 
 - [ ] **8/8 TDD Kata 全绿**：`python scripts/run-labs.py --stage 03-ai-infra-basics` 全部 8 个节点 `[PASS]`，且验证过全部 `bugs.py` 故障注入（如非链式前缀哈希错配、CoW 兄弟踩踏、静态批尾部拖累）；
-- [ ] **定量速算全部达标**：在 Study Studio 4.0 定量速算闯关中，KV 显存上限、Roofline 拐点 $I^*$、Decode 带宽上限、Paged 内部碎片率与 Little's Law 五类题型能不查表一次算对（误差 ±5% 内）；
+- [ ] **定量速算达标**：在定量计算练习中，KV 显存上限、Roofline 拐点 $I^*$、Decode 带宽上限、Paged 内部碎片率与 Little's Law 五类题型能不查表一次算对（误差 ±5% 内）；
 - [ ] **白板讲清三大单卡底层因果**：① 为什么 Decode 在小 Batch 下几乎完全受限于 HBM 带宽，直到 Batch 逼近硬件算术强度拐点 $I^*$ 才转向 Compute-Bound？② PagedAttention 的 `block_size` 选 4 vs 16 vs 128 各自的利弊与 CoW 四步流程？③ 为什么单靠 PyTorch 写 Softmax 需要 3 次 HBM 往返，而 Triton 融合算子能压到 1 次？
 - [ ] **集成枢纽 Layer 3 点亮**：运行 `python projects/mini-llm-stack/verify_stack.py`，确认 Layer 3（单卡引擎）8/8 模块全部绿灯。
 
